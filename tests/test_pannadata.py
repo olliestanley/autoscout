@@ -55,6 +55,27 @@ def test_tables(sample):
     assert blue["opponent"].to_list() == ["red", "red"]
     assert blue["xg_against"].to_list() == [0.8, 0.2]
     assert blue["xg_for"].to_list() == [0, 0]
+    assert blue["passes"].to_list() == [20, 20]
+    assert blue["pass_share_pct"].to_list() == pytest.approx([40, 200 / 3])
+    assert teams.group_by("match_id").agg(pl.col("pass_share_pct").sum())[
+        "pass_share_pct"
+    ].to_list() == pytest.approx([100, 100])
+
+
+def test_pass_share_is_missing_for_both_teams_when_one_has_no_passes(sample):
+    matches = panna.player_matches(*sample).with_columns(
+        pl.when((pl.col("match_id") == "a") & (pl.col("team_id") == "red"))
+        .then(0)
+        .otherwise(pl.col("passes"))
+        .alias("passes")
+    )
+    teams = panna.team_matches(matches)
+
+    assert teams.filter(pl.col("match_id") == "a")["pass_share_pct"].to_list() == [
+        None,
+        None,
+    ]
+    assert teams.filter(pl.col("match_id") == "b")["pass_share_pct"].null_count() == 0
 
 
 @pytest.mark.parametrize("missing", ["null", "nan", "event"])

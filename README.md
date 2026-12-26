@@ -24,7 +24,7 @@ The export in `data/pannadata/eng1/2026/` contains three tables.
 | --- | --- |
 | `player_matches.csv` | One per positive-minute appearance |
 | `players.csv` | One per player and club for the season |
-| `team_matches.csv` | One per team per match, with the opponent and both xG totals |
+| `team_matches.csv` | One per team per match, with the opponent, xG totals, and pass share |
 
 Player positions use the most minutes in a starting role. The field is blank for
 substitute-only players. Use player and team IDs to distinguish namesakes.
@@ -67,18 +67,24 @@ the CSV and leaves gaps for incomplete five-match windows.
 
 ## Possession-adjusted defensive stats
 
-Supply a team possession table with one row per `match_id` and `team_id` and
-a `possession_pct` column on a 0–100 scale. The Pannadata export does not
-include team possession, so this table comes from a separate source.
+Use `pass_share_pct` from the exported `team_matches.csv` as the possession
+estimate for PAdj. AutoScout sums each team's attempted passes from player
+appearances and divides by the match total. Pass share stays blank if either
+side has no reported passes. It measures passing share and can differ from
+published possession figures.
 
 ```python
+from pathlib import Path
+
 import polars as pl
 
 from autoscout.preprocess import adjust_defensive_stats
 
-appearances = pl.read_csv("data/pannadata/eng1/2026/player_matches.csv")
-keys = appearances.select("match_id", "team_id").schema
-possession = pl.read_csv("team_possession.csv", schema_overrides=keys)
+season = Path("data/pannadata/eng1/2026")
+appearances = pl.read_csv(season / "player_matches.csv")
+possession = pl.read_csv(season / "team_matches.csv").select(
+    "match_id", "team_id", possession_pct=pl.col("pass_share_pct")
+)
 adjusted = adjust_defensive_stats(
     appearances, possession, ["tackles_won", "interceptions"]
 )
