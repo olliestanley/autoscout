@@ -6,13 +6,25 @@ from pathlib import Path
 
 import polars as pl
 
-from autoscout.analyse import estimate_style_ratings
+from autoscout.analyse import StyleRatings
+
+
+def eligible_players(path: Path, features: list[str]) -> pl.DataFrame:
+    return (
+        pl.read_csv(path)
+        .filter(
+            pl.col("minutes") >= 450,
+            (pl.col("position") != "Goalkeeper").fill_null(True),
+        )
+        .drop_nulls(features)
+    )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path, help="Exported players.csv")
     parser.add_argument("config", type=Path, help="JSON file mapping ratings to stats")
+    parser.add_argument("--reference", type=Path, help="Optional reference players.csv")
     args = parser.parse_args()
 
     config = json.loads(args.config.read_text(encoding="utf-8"))
@@ -22,18 +34,21 @@ def main() -> None:
     features = list(
         dict.fromkeys(column for columns in config.values() for column in columns)
     )
-    players = (
-        pl.read_csv(args.csv)
-        .filter(
-            pl.col("minutes") >= 450,
-            (pl.col("position") != "Goalkeeper").fill_null(True),
-        )
-        .drop_nulls(features)
+    players = eligible_players(args.csv, features)
+    reference = (
+        players
+        if args.reference is None
+        else eligible_players(args.reference, features)
     )
-    if players.height < 2:
-        parser.error("Need at least two eligible players with complete stats.")
+    if reference.height < 2:
+        parser.error(
+            "Need at least two eligible reference players with complete stats."
+        )
+    if players.is_empty():
+        parser.error("No eligible players to rate.")
 
-    ratings = estimate_style_ratings(players, config)
+    model = StyleRatings.fit(reference, config)
+    ratings = model.transform(players)
     rating_columns = [f"{name}_rating" for name in config]
     print(
         ratings.select("player", "team", *rating_columns).sort(

@@ -47,7 +47,14 @@ the same units to `plot_radar(..., peers=peers, index_compare="median")`. Omit
 `index_compare` to use peer ranges without drawing a comparison.
 
 The second example prints style ratings on a 0–100 scale relative to the
-eligible players in that export.
+eligible players in that export. To rate a different player pool on the same
+scale, pass `--reference path/to/reference/players.csv`.
+
+In Python, fit once with `StyleRatings.fit(reference, config)` from
+`autoscout.analyse`, then call `model.transform(players)` on each new batch.
+Fit and transform expect complete configured stats and positive minutes.
+Transform reuses the reference clipping bounds, scaling, and PCA. Scores beyond
+the reference score range are capped at 0 or 100.
 
 ## Team trends
 
