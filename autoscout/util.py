@@ -1,7 +1,6 @@
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from time import sleep
 from typing import Any
 
 import pandas as pd
@@ -59,15 +58,6 @@ def min_max_scale(
         data = data.copy(deep=True)
     data[columns] = minmax_scale(data[columns])
     return data
-
-
-def sleep_and_return(result: Any, sleep_seconds: float) -> Any:
-    """
-    Sleep (do nothing) for `sleep_seconds`, then return `result`.
-    """
-
-    sleep(sleep_seconds)
-    return result
 
 
 def load_json(

@@ -29,3 +29,7 @@ jobs:
 
       - name: Run pytest (excluding integration tests)
         run: uv run pytest -m "not integration"
+
+      - name: Validate the live Pannadata release
+        if: github.event_name == 'push' && matrix.python-version == '3.12'
+        run: uv run pytest -s tests/test_integration.py

@@ -1,20 +1,17 @@
 [project]
 name = "autoscout"
 version = "0.1.0"
-description = "Football scouting and analytics platform using fbref data"
+description = "Football scouting and analytics platform using pannadata data"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Oliver Stanley" }]
 requires-python = ">=3.12"
-keywords = ["football", "soccer", "analytics", "scouting", "fbref"]
+keywords = ["football", "soccer", "analytics", "scouting", "pannadata"]
 
 dependencies = [
-    "beautifulsoup4>=4.12.3",
     "bokeh>=3.6.0",
-    "lxml>=5.3.0",
     "matplotlib>=3.9.0",
     "mplsoccer>=1.4.0",
-    "nodriver>=0.48.1",
     "numpy>=2.0.0",
     "pandas>=2.2.0",
     "polars>=1.0.0",
@@ -35,7 +32,7 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/oliverstanley/autoscout"
+Repository = "https://github.com/olliestanley/autoscout"
 
 [build-system]
 requires = ["hatchling"]

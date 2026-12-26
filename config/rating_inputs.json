@@ -1,42 +1,6 @@
 {
-    "progress": [
-        "progressive_passes",
-        "passes_progressive_distance",
-        "passes_into_final_third",
-        "take_ons",
-        "passes_switches"
-    ],
-    "create": [
-        "xg_assist",
-        "passes_into_penalty_area",
-        "crosses_into_penalty_area",
-        "through_balls",
-        "sca"
-    ],
-    "threat": [
-        "npxg",
-        "shots_on_target",
-        "sca_shots",
-        "sca_take_ons",
-        "sca_fouled",
-        "touches_att_pen_area"
-    ],
-    "press": [
-        "tackles_att_3rd",
-        "tackles_mid_3rd"
-    ],
-    "defend": [
-        "tackles_def_3rd",
-        "tackles_mid_3rd",
-        "challenge_tackles",
-        "blocks",
-        "interceptions",
-        "ball_recoveries"
-    ],
-    "recycle": [
-        "passes_live",
-        "touches_mid_3rd",
-        "passes_received",
-        "ball_recoveries"
-    ]
+    "create": ["key_passes", "crosses", "assists"],
+    "threat": ["npxg", "shots", "touches_att_pen_area"],
+    "defend": ["tackles_won", "interceptions", "ball_recoveries"],
+    "involvement": ["touches", "passes", "passes_completed"]
 }
