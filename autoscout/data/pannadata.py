@@ -105,7 +105,9 @@ def player_matches(stats: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
         raise ValueError("No appearances for that competition and season")
 
     totals = (
-        shots.with_columns(pl.col("xg").cast(pl.Float64).fill_nan(None))
+        # Own goals appear in the event feed but do not count as attempts.
+        shots.remove(pl.col("is_own_goal"))
+        .with_columns(pl.col("xg").cast(pl.Float64).fill_nan(None))
         .group_by(KEY)
         .agg(
             xg=pl.col("xg").sum(),
@@ -197,5 +199,7 @@ def load_matches(cache: Path, competition: str, season: int) -> pl.DataFrame:
     league = LEAGUES.get(competition, competition)
     label = f"{season - 1}-{season}"
     stats = _read(cache / ASSETS[0], league, label, [*KEY, "position", *FIELDS])
-    shots = _read(cache / ASSETS[1], league, label, [*KEY, "situation", "xg"])
+    shots = _read(
+        cache / ASSETS[1], league, label, [*KEY, "situation", "xg", "is_own_goal"]
+    )
     return player_matches(stats, shots)

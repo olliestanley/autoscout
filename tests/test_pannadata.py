@@ -33,8 +33,11 @@ def sample():
         )
         rows.append(row)
     shots = pl.DataFrame(
-        [["a", "red", "p", "Penalty", 0.8], ["b", "red", "p", "OpenPlay", 0.2]],
-        schema=[*panna.KEY, "situation", "xg"],
+        [
+            ["a", "red", "p", "Penalty", 0.8, False],
+            ["b", "red", "p", "OpenPlay", 0.2, False],
+        ],
+        schema=[*panna.KEY, "situation", "xg", "is_own_goal"],
         orient="row",
     )
     return pl.DataFrame(rows), shots
@@ -91,6 +94,24 @@ def test_incomplete_shots(sample, missing):
     assert panna.team_matches(matches)["xg_against"].null_count() == 1
 
 
+def test_own_goal_does_not_invalidate_a_real_shot(sample):
+    stats, shots = sample
+    # The scorer also attempted a regular shot whose own-goal flag is unknown.
+    shots[1, "is_own_goal"] = None
+    shots = shots.vstack(
+        pl.DataFrame(
+            [("b", "red", "p", "OpenPlay", None, True)],
+            schema=shots.schema,
+            orient="row",
+        )
+    )
+    matches = panna.player_matches(stats, shots)
+    player = panna.season_players(matches).filter(pl.col("player_id") == "p")
+    assert player.select("shots", "xg", "npxg").row(0) == (2, 1.0, 0.2)
+    blue = panna.team_matches(matches).filter(pl.col("team_id") == "blue")
+    assert blue["xg_against"].to_list() == [0.8, 0.2]
+
+
 def test_refresh(tmp_path, monkeypatch):
     assets = [
         dict(name=name, updated_at="v1", size=2, browser_download_url=name)
@@ -132,7 +153,9 @@ def test_unmatched_shooter(sample):
     stats, shots = sample
     shots = shots.vstack(
         pl.DataFrame(
-            [("a", "red", "r", "OpenPlay", 0.3)], schema=shots.schema, orient="row"
+            [("a", "red", "r", "OpenPlay", 0.3, False)],
+            schema=shots.schema,
+            orient="row",
         )
     )
     matches = panna.player_matches(stats, shots)
