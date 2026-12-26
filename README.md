@@ -58,6 +58,30 @@ uv run python examples/plot_team_rolling_xg.py data/pannadata/eng1/2026/team_mat
 Use an exact team name from the CSV. The example saves `rolling_xg.html` beside
 the CSV and leaves gaps for incomplete five-match windows.
 
+## Possession-adjusted defensive stats
+
+Supply a team possession table with one row per `match_id` and `team_id` and
+a `possession_pct` column on a 0–100 scale. The Pannadata export does not
+include team possession, so this table comes from a separate source.
+
+```python
+import polars as pl
+
+from autoscout.preprocess import adjust_defensive_stats
+
+appearances = pl.read_csv("data/pannadata/eng1/2026/player_matches.csv")
+keys = appearances.select("match_id", "team_id").schema
+possession = pl.read_csv("team_possession.csv", schema_overrides=keys)
+adjusted = adjust_defensive_stats(
+    appearances, possession, ["tackles_won", "interceptions"]
+)
+```
+
+The adjustment appends `padj_tackles_won` and `padj_interceptions` beside the
+raw counts. The multiplier is 1 at 50% possession, rises as possession increases,
+and falls as it decreases. Adjustments stay null for appearances without a
+possession value.
+
 ## Development
 
 ```shell

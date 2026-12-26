@@ -201,3 +201,64 @@ class TestFilterCategories:
         assert "goals" not in result.columns
         assert "assists" not in result.columns
         assert "tackles" in result.columns
+
+
+def test_adjust_defensive_stats_matches_both_keys_and_preserves_counts():
+    players = pl.DataFrame(
+        {
+            "match_id": [2, 1, 1, 1, 3],
+            "team_id": [10, 20, 10, 10, 10],
+            "tackles_won": [3, 4, 5, 7, 6],
+            "interceptions": [1, 2, 0, None, 3],
+        }
+    )
+    possession = pl.DataFrame(
+        {
+            "match_id": [1, 1, 2],
+            "team_id": [10, 20, 10],
+            "possession_pct": [70, 30, 50],
+        }
+    )
+    adjusted = preprocess.adjust_defensive_stats(
+        players, possession, ["tackles_won", "interceptions"]
+    )
+
+    assert adjusted.select(players.columns).equals(players)
+    assert adjusted["padj_tackles_won"][:4].to_list() == pytest.approx(
+        [3, 0.953623, 8.807971, 12.331159]
+    )
+    assert adjusted["padj_tackles_won"][4] is None
+    assert adjusted["padj_interceptions"].to_list() == pytest.approx(
+        [1, 0.476812, 0, None, None]
+    )
+
+
+@pytest.mark.parametrize("missing", [None, float("nan")])
+def test_adjust_defensive_stats_propagates_missing_possession(missing):
+    players = pl.DataFrame({"match_id": [1], "team_id": [10], "tackles_won": [4]})
+    possession = players.select("match_id", "team_id").with_columns(
+        possession_pct=pl.lit(missing)
+    )
+    adjusted = preprocess.adjust_defensive_stats(players, possession, ["tackles_won"])
+
+    assert adjusted["padj_tackles_won"][0] is None
+
+
+def test_adjust_defensive_stats_rejects_duplicate_team_matches():
+    players = pl.DataFrame({"match_id": [1], "team_id": [10], "tackles_won": [4]})
+    possession = pl.DataFrame(
+        {"match_id": [1, 1], "team_id": [10, 10], "possession_pct": [40, 50]}
+    )
+
+    with pytest.raises(pl.exceptions.ComputeError, match="m:1"):
+        preprocess.adjust_defensive_stats(players, possession, ["tackles_won"])
+
+
+def test_adjust_defensive_stats_rejects_out_of_range_possession():
+    players = pl.DataFrame({"match_id": [1], "team_id": [10], "tackles_won": [4]})
+    possession = players.select("match_id", "team_id").with_columns(
+        possession_pct=pl.lit(101)
+    )
+
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        preprocess.adjust_defensive_stats(players, possession, ["tackles_won"])

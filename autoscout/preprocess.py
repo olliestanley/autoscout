@@ -82,6 +82,36 @@ def adjust_per_90(
     return data.with_columns((pl.col(columns) / pl.col("minutes")) * 90)
 
 
+def adjust_defensive_stats(
+    player_matches: pl.DataFrame,
+    team_possession: pl.DataFrame,
+    columns: Sequence[str],
+) -> pl.DataFrame:
+    """Append `padj_<stat>` columns to player match counts.
+
+    Team possession must have one row per `match_id` and `team_id`, with
+    `possession_pct` expressed on a 0–100 scale. Multiply each count by
+    `2 / (1 + exp(-0.1 * (possession_pct - 50)))`. At 50% possession the
+    factor is 1. Missing possession produces null adjustments.
+    """
+    keys = ["match_id", "team_id"]
+    possession = team_possession.select(
+        *keys, pl.col("possession_pct").cast(pl.Float64).fill_nan(None)
+    )
+    if possession.filter(~pl.col("possession_pct").is_between(0, 100)).height:
+        raise ValueError("possession_pct must be between 0 and 100")
+
+    factors = (
+        player_matches.select(keys)
+        .join(possession, on=keys, how="left", validate="m:1", maintain_order="left")
+        .select(2 / (1 + (-0.1 * (pl.col("possession_pct") - 50)).exp()))
+        .to_series()
+    )
+    return player_matches.with_columns(
+        (pl.col(columns).cast(pl.Float64).fill_nan(None) * factors).name.prefix("padj_")
+    )
+
+
 def filter_categories(
     data: pl.DataFrame,
     stats_config: dict[str, Sequence[str]],
