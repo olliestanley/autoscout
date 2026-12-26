@@ -26,10 +26,10 @@ def main() -> None:
         ("players", players),
         ("team_matches", teams),
     ]:
-        table.to_csv(output / f"{name}.csv", index=False)
-    missing = teams.loc[teams.xg_for.isna(), "match_id"].nunique()
+        table.write_csv(output / f"{name}.csv")
+    missing = teams.filter(teams["xg_for"].is_null())["match_id"].n_unique()
     print(
-        f"{output}: {games.match_id.nunique()} matches through {games.date.max()}, {missing} matches with incomplete xG"
+        f"{output}: {games['match_id'].n_unique()} matches through {games['date'].max()}, {missing} matches with incomplete xG"
     )
 
 

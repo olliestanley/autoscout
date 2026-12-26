@@ -6,7 +6,7 @@ import itertools
 from collections.abc import Sequence
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from numpy.typing import ArrayLike
 from sklearn.base import BaseEstimator
 from sklearn.cluster import KMeans
@@ -17,15 +17,15 @@ from autoscout import preprocess, util
 
 
 def estimate_style_ratings(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     config: dict[str, Sequence[str]],
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
     Estimate stylistic ratings for records based on a dict `config`.
 
     Ratings are derived via 1-dimensional PCA over the input columns, which are first
     adjusted per 90 minutes, clamped based on quantiles, and min-max scaled. Ratings
-    are additionally min-max scaled and so end up in the range [0, 1].
+    are additionally min-max scaled and so end up in the range [0, 100].
 
     Note that stylistic ratings are relative to the input dataset. If `data` contains
     few observations, results are unlikely to be meaningful. Custom estimators can be
@@ -42,23 +42,22 @@ def estimate_style_ratings(
         given by `f"{rating}_rating"`, with {rating} the name specified in `config`.
     """
 
-    data = data.copy(deep=True)
-
     relevant_columns = list(set(itertools.chain(*config.values())))
 
     data = preprocess.adjust_per_90(data, relevant_columns)
     data = preprocess.clamp_by_percentiles(data, relevant_columns)
     data = util.min_max_scale(data, relevant_columns)
 
-    for rating in config:
-        data[f"{rating}_rating"] = minmax_scale(reduce_dimensions(data, config[rating]))
-        data[f"{rating}_rating"] = (data[f"{rating}_rating"] * 100).round(2)
+    ratings = []
+    for rating, columns in config.items():
+        scores = minmax_scale(reduce_dimensions(data, columns).ravel())
+        ratings.append(pl.Series(f"{rating}_rating", (scores * 100).round(2)))
 
-    return data
+    return data.with_columns(ratings)
 
 
 def reduce_dimensions(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     columns: Sequence[str],
     reducer: BaseEstimator | int = 1,
 ) -> np.ndarray:
@@ -76,7 +75,7 @@ def reduce_dimensions(
 
     Returns:
         Array of reduced dimensionality feature values, in order of rows in `data`.
-        To include this as a column: `data["cluster"] = reduce_dimensions(data, ...)`.
+        To include this as a column: `data.with_columns(pl.Series("component", values.ravel()))` for one component.
     """
 
     data = util.min_max_scale(data, columns)
@@ -84,10 +83,10 @@ def reduce_dimensions(
     if isinstance(reducer, int):
         reducer = fit_pca(data, columns, reducer)
 
-    return reducer.transform(data[columns])  # type: ignore[no-any-return]
+    return reducer.transform(data.select(columns))  # type: ignore[no-any-return]
 
 
-def fit_pca(data: pd.DataFrame, columns: Sequence[str], out_dimensions: int = 1) -> PCA:
+def fit_pca(data: pl.DataFrame, columns: Sequence[str], out_dimensions: int = 1) -> PCA:
     """
     Fit a PCA dimensionality reduction model to `data`, using `columns` as features.
 
@@ -104,12 +103,12 @@ def fit_pca(data: pd.DataFrame, columns: Sequence[str], out_dimensions: int = 1)
     """
 
     estimator = PCA(n_components=out_dimensions)
-    estimator.fit(data[columns])
+    estimator.fit(data.select(columns))
     return estimator
 
 
 def cluster_records(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     columns: Sequence[str],
     estimator: BaseEstimator | str = "auto",
 ) -> np.ndarray:
@@ -131,7 +130,7 @@ def cluster_records(
 
     Returns:
         Array of cluster assignments, in order of rows in `data`. To include this as a
-        column of `data`, use: `data["cluster"] = cluster_records(data, ...)`.
+        column of `data`, use: `data.with_columns(pl.Series("cluster", assignments))`.
     """
 
     data = util.min_max_scale(data, columns)
@@ -140,11 +139,11 @@ def cluster_records(
         estimator = fit_kmeans(data, columns)
 
     # At this point estimator is guaranteed to be a fitted BaseEstimator
-    return estimator.predict(data[columns])  # type: ignore[union-attr, no-any-return]
+    return estimator.predict(data.select(columns))  # type: ignore[union-attr, no-any-return]
 
 
 def fit_kmeans(
-    data: pd.DataFrame, columns: Sequence[str], n_clusters: int | str = "auto"
+    data: pl.DataFrame, columns: Sequence[str], n_clusters: int | str = "auto"
 ) -> KMeans:
     """
     Fit a KMeans cluster estimator to `data`, using `columns` as features. Supports
@@ -166,10 +165,10 @@ def fit_kmeans(
     estimator = KMeans()
 
     if n_clusters == "auto":
-        n_clusters = _select_k_by_elbow_test(estimator, data[columns])
+        n_clusters = _select_k_by_elbow_test(estimator, data.select(columns))
 
     estimator.n_clusters = n_clusters
-    estimator.fit(data[columns])
+    estimator.fit(data.select(columns))
     return estimator
 
 

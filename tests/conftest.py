@@ -2,14 +2,14 @@
 Pytest configuration and shared fixtures for autoscout tests.
 """
 
-import pandas as pd
+import polars as pl
 import pytest
 
 
 @pytest.fixture
-def sample_player_data() -> pd.DataFrame:
+def sample_player_data() -> pl.DataFrame:
     """Sample player data for testing."""
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "player": [
                 "Alice",
@@ -44,9 +44,9 @@ def sample_player_data() -> pd.DataFrame:
 
 
 @pytest.fixture
-def sample_team_data() -> pd.DataFrame:
+def sample_team_data() -> pl.DataFrame:
     """Sample team data for testing."""
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "team": ["Team A", "Team B", "Team C", "Team D"],
             "name": ["Team A", "Team B", "Team C", "Team D"],
@@ -61,9 +61,9 @@ def sample_team_data() -> pd.DataFrame:
 
 
 @pytest.fixture
-def sample_match_data() -> pd.DataFrame:
+def sample_match_data() -> pl.DataFrame:
     """Sample match-level data for testing."""
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "date": [
                 "2024-01-01",
@@ -83,9 +83,9 @@ def sample_match_data() -> pd.DataFrame:
 
 
 @pytest.fixture
-def sample_team_match_data() -> pd.DataFrame:
+def sample_team_match_data() -> pl.DataFrame:
     """Sample team match-level data for testing possession adjustments."""
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "date": [
                 "2024-01-01",
@@ -140,14 +140,14 @@ def sample_rating_config() -> dict:
 
 
 @pytest.fixture
-def large_player_data() -> pd.DataFrame:
+def large_player_data() -> pl.DataFrame:
     """Larger player dataset for clustering and statistical tests."""
     import numpy as np
 
     np.random.seed(42)
     n = 100
 
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "player": [f"Player_{i}" for i in range(n)],
             "team": [f"Team_{i % 10}" for i in range(n)],

@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-import pandas as pd
+import polars as pl
 from bokeh.io import output_file, save
 
 from autoscout.vis import chart
@@ -14,16 +14,14 @@ def main() -> None:
     parser.add_argument("csv", type=Path)
     parser.add_argument("team", help="Exact team name from the CSV")
     args = parser.parse_args()
-    teams = pd.read_csv(args.csv)
-    games = (
-        teams.loc[teams.team == args.team].sort_values("date").reset_index(drop=True)
-    )
-    if len(games) < 5:
+    games = pl.read_csv(args.csv).filter(pl.col("team") == args.team).sort("date")
+    if games.height < 5:
         parser.error("Need five matches. Check the team name and season.")
     # Keep gaps when any match in the window lacks a complete shot feed.
     columns = ["xg_for", "xg_against"]
-    games[columns] = games[columns].rolling(5).mean()
-    games["match"] = games.index + 1
+    games = games.with_columns(pl.col(columns).rolling_mean(5)).with_row_index(
+        "match", offset=1
+    )
     plot = chart.lines(
         games,
         x_columns=["match", "match"],

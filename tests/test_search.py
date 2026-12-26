@@ -2,7 +2,7 @@
 Unit tests for autoscout.search module.
 """
 
-import pandas as pd
+import polars as pl
 
 from autoscout import search
 
@@ -12,7 +12,7 @@ class TestSearch:
 
     def test_search_gte_single_criterion(self):
         """Should filter rows with >= condition."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C", "D"],
                 "goals": [1, 5, 10, 15],
@@ -22,11 +22,11 @@ class TestSearch:
         result = search.search(df, {"gte": {"goals": 5}})
 
         assert len(result) == 3
-        assert "A" not in result["player"].values
+        assert "A" not in result["player"].to_list()
 
     def test_search_lte_single_criterion(self):
         """Should filter rows with <= condition."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C", "D"],
                 "goals": [1, 5, 10, 15],
@@ -36,11 +36,11 @@ class TestSearch:
         result = search.search(df, {"lte": {"goals": 10}})
 
         assert len(result) == 3
-        assert "D" not in result["player"].values
+        assert "D" not in result["player"].to_list()
 
     def test_search_eq_single_criterion(self):
         """Should filter rows with == condition."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C", "D"],
                 "goals": [1, 5, 5, 15],
@@ -50,11 +50,11 @@ class TestSearch:
         result = search.search(df, {"eq": {"goals": 5}})
 
         assert len(result) == 2
-        assert set(result["player"].values) == {"B", "C"}
+        assert set(result["player"].to_list()) == {"B", "C"}
 
     def test_search_multiple_criteria_same_operator(self):
         """Should apply multiple conditions with same operator."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C", "D"],
                 "goals": [1, 5, 10, 15],
@@ -65,11 +65,11 @@ class TestSearch:
         result = search.search(df, {"gte": {"goals": 5, "assists": 6}})
 
         assert len(result) == 2
-        assert set(result["player"].values) == {"B", "C"}
+        assert set(result["player"].to_list()) == {"B", "C"}
 
     def test_search_multiple_operators(self):
         """Should apply conditions with different operators."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C", "D"],
                 "goals": [1, 5, 10, 15],
@@ -86,11 +86,11 @@ class TestSearch:
         )
 
         assert len(result) == 2
-        assert set(result["player"].values) == {"B", "C"}
+        assert set(result["player"].to_list()) == {"B", "C"}
 
     def test_search_empty_criteria(self):
         """Should return all rows with empty criteria."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C"],
                 "goals": [1, 2, 3],
@@ -103,7 +103,7 @@ class TestSearch:
 
     def test_search_no_matches(self):
         """Should return empty DataFrame when no matches."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C"],
                 "goals": [1, 2, 3],
@@ -144,7 +144,7 @@ class TestSearchSimilar:
             num=3,
         )
 
-        assert "Alice" in result["player"].values
+        assert "Alice" in result["player"].to_list()
 
     def test_search_similar_by_integer_index(self, sample_player_data):
         """Should work with integer index."""
@@ -156,11 +156,11 @@ class TestSearchSimilar:
         )
 
         assert len(result) == 3
-        assert "Alice" in result["player"].values
+        assert "Alice" in result["player"].to_list()
 
     def test_search_similar_uses_euclidean_distance(self):
         """Should find records closest in Euclidean distance."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["A", "B", "C", "D", "E"],
                 "minutes": [900, 900, 900, 900, 900],
@@ -172,7 +172,7 @@ class TestSearchSimilar:
         result = search.search_similar(df, ["x", "y"], "A", num=3)
 
         # A, B, C should be most similar to A (closest in distance)
-        assert set(result["player"].values) == {"A", "B", "C"}
+        assert set(result["player"].to_list()) == {"A", "B", "C"}
 
     def test_search_similar_multiple_columns(self, sample_player_data):
         """Should work with multiple feature columns."""

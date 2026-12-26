@@ -6,15 +6,15 @@ import itertools
 from collections.abc import Callable, Sequence
 
 import numpy as np
-import pandas as pd
+import polars as pl
 
 
 def combine_data(
-    dataframes: Sequence[pd.DataFrame],
+    dataframes: Sequence[pl.DataFrame],
     retain_nans: bool = False,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
-    Combine tabular datasets by indices, for example to form a single DataFrame of
+    Stack rows from tabular datasets, for example to form a single DataFrame of
     datapoints from multiple competitions, or different seasons of one competition.
 
     Args:
@@ -26,19 +26,26 @@ def combine_data(
         Combined data.
     """
 
-    combined = pd.concat(dataframes, axis=0, join="outer" if retain_nans else "inner")
-    combined = combined.reset_index(drop=True)
-    return combined
+    if not dataframes:
+        raise ValueError("Expected at least one DataFrame")
+    if retain_nans:
+        return pl.concat(dataframes, how="diagonal_relaxed")
+
+    shared = set.intersection(*(set(frame.columns) for frame in dataframes))
+    columns = [column for column in dataframes[0].columns if column in shared]
+    return pl.concat(
+        [frame.select(columns) for frame in dataframes], how="vertical_relaxed"
+    )
 
 
 def rolling(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     columns: Sequence[str],
     roll_length: int = 10,
     min_periods: int = 5,
     reduction: str = "mean",
     dropna: bool = True,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
     Include a rolling column derived from those in `columns`. Names of rolling columns
     are given by original column name with `f"_roll_{reduction}"` appended.
@@ -56,26 +63,24 @@ def rolling(
         Copy of `data` with additional rolling columns.
     """
 
-    data = data.copy(deep=True)
-
     columns_roll = [f"{col}_roll_{reduction}" for col in columns]
+    expressions = []
+    for column, output in zip(columns, columns_roll, strict=True):
+        values = pl.col(column).cast(pl.Float64).fill_nan(None)
+        roll = values.rolling_sum if reduction == "sum" else values.rolling_mean
+        expressions.append(
+            roll(roll_length, min_samples=min_periods).backward_fill().alias(output)
+        )
 
-    for col, col_roll in zip(columns, columns_roll, strict=True):
-        rolling = data[col].rolling(roll_length, min_periods=min_periods)
-        rolled = rolling.sum() if reduction == "sum" else rolling.mean()
-        data[col_roll] = rolled.bfill()
-
-    if dropna:
-        data = data.dropna(subset=columns_roll).reset_index()
-
-    return data
+    result = data.with_columns(expressions)
+    return result.drop_nulls(columns_roll) if dropna else result
 
 
 def clamp_by_percentiles(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     columns: Sequence[str],
     alpha: float = 0.05,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
     Clamp values in `columns` within `data` to within percentiles `alpha` and
     `1 - alpha`.
@@ -89,20 +94,19 @@ def clamp_by_percentiles(
         DataFrame with selected columns clamped.
     """
 
-    data = data.copy(deep=True)
-
-    for column in columns:
-        vals = data[column]
-
-        data[column] = vals.clip(vals.quantile(alpha), vals.quantile(1 - alpha))
-
-    return data
+    values = pl.col(columns).cast(pl.Float64).fill_nan(None)
+    return data.with_columns(
+        values.clip(
+            values.quantile(alpha, interpolation="linear"),
+            values.quantile(1 - alpha, interpolation="linear"),
+        )
+    )
 
 
 def adjust_per_90(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     columns: Sequence[str],
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
     Adjust selected columns from the given DataFrame to be per 90 minutes played.
 
@@ -114,9 +118,7 @@ def adjust_per_90(
         Adjusted DataFrame.
     """
 
-    data = data.copy(deep=True)
-    data[columns] = data[columns].div(data.minutes, axis=0).mul(90, axis=0)
-    return data
+    return data.with_columns((pl.col(columns) / pl.col("minutes")) * 90)
 
 
 def adjust_possession_def(targets: np.ndarray, possessions: np.ndarray) -> np.ndarray:
@@ -142,11 +144,11 @@ def adjust_possession_def(targets: np.ndarray, possessions: np.ndarray) -> np.nd
 
 
 def adjust_possession(
-    data_player: pd.DataFrame,
-    data_team: pd.DataFrame,
+    data_player: pl.DataFrame,
+    data_team: pl.DataFrame,
     columns: Sequence[str],
     adjust_fn: Callable[[np.ndarray, np.ndarray], np.ndarray] = adjust_possession_def,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
     Adjust selected columns from the given DataFrame for the level of possession
     enjoyed by the relevant team. This is designed to adjust player statistics, as it
@@ -154,7 +156,7 @@ def adjust_possession(
     required.
 
     This function is dependent on lining up the correct player and team datasets. It
-    will match a game in `data_player` to a game in `data_time` via two checks. First,
+    will match a game in `data_player` to a game in `data_team` via two checks. First,
     `date` column being equal. Second, `squad` in `data_player` being equal to `name`
     in `data_team`. So `date` must be present in both DataFrames, `squad` must be in
     `data_player`, and `name` must be in `data_team` for this function to work.
@@ -170,27 +172,30 @@ def adjust_possession(
         Adjusted DataFrame.
     """
 
-    data_player = data_player.copy(deep=True)
+    team_possessions = data_player.select("date", "squad").join(
+        data_team.select("date", "name", "possession").unique(
+            subset=["date", "name"], keep="first"
+        ),
+        left_on=["date", "squad"],
+        right_on=["date", "name"],
+        how="left",
+        maintain_order="left",
+    )["possession"]
 
-    team_possessions = data_player.apply(
-        lambda row: _get_team_possession(row, data_team), axis=1
+    values = adjust_fn(
+        data_player.select(columns).to_numpy(), team_possessions.to_numpy()
     )
-
-    padj_columns = [f"padj_{col}" for col in columns]
-
-    data_player[padj_columns] = adjust_fn(
-        data_player[columns].to_numpy(), team_possessions.to_numpy()
+    return data_player.with_columns(
+        pl.DataFrame(values, schema=[f"padj_{col}" for col in columns], orient="row")
     )
-
-    return data_player
 
 
 def filter_categories(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     stats_config: dict[str, Sequence[str]],
     categories: str | Sequence[str],
     retain: bool = True,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """
     Filter the statistics (columns) in a DataFrame based on their category.
 
@@ -205,16 +210,13 @@ def filter_categories(
         New DataFrame with filtering criteria applied.
     """
 
+    if isinstance(categories, str):
+        categories = [categories]
+
     stats = list(
         itertools.chain.from_iterable(
             v for k, v in stats_config.items() if k in categories
         )
     )
 
-    return data[stats] if retain else data.drop(stats, axis=1)
-
-
-def _get_team_possession(player_match: pd.Series, team_data: pd.DataFrame) -> float:
-    team_filtered = team_data[team_data["date"] == player_match["date"]]
-    team_filtered = team_filtered[team_filtered["name"] == player_match["squad"]]
-    return float(team_filtered["possession"].iloc[0])
+    return data.select(stats) if retain else data.drop(stats, strict=False)

@@ -2,7 +2,7 @@
 Unit tests for autoscout.vis.chart module.
 """
 
-import pandas as pd
+import polars as pl
 import pytest
 from bokeh.plotting._figure import figure as Figure
 
@@ -10,9 +10,9 @@ from autoscout.vis import chart
 
 
 @pytest.fixture
-def chart_data() -> pd.DataFrame:
+def chart_data() -> pl.DataFrame:
     """Sample data for chart tests."""
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "x": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
             "y1": [1, 4, 9, 16, 25, 36, 49, 64, 81, 100],

@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import matplotlib as mpl
-import pandas as pd
+import polars as pl
 from mplsoccer import Radar
 
 from autoscout import preprocess
@@ -11,7 +11,7 @@ from autoscout.vis import constant
 
 
 def estimate_limits_by_position(
-    data: pd.DataFrame, column: str, position: str, alpha: float = 0.1
+    data: pl.DataFrame, column: str, position: str, alpha: float = 0.1
 ) -> tuple[float, float]:
     """
     Estimate good outer limits on a radar chart for the given `column` by considering
@@ -30,13 +30,18 @@ def estimate_limits_by_position(
         Tuple of percentiles, `alpha` and `1 - alpha`.
     """
 
-    data = data[data["position"].str.startswith(position)]
-    values = data[column]
-    return float(values.quantile(alpha)), float(values.quantile(1 - alpha))
+    values = data.filter(pl.col("position").str.starts_with(position))[column]
+    values = values.fill_nan(None)
+    lower = values.quantile(alpha, interpolation="linear")
+    upper = values.quantile(1 - alpha, interpolation="linear")
+    return (
+        lower if lower is not None else float("nan"),
+        upper if upper is not None else float("nan"),
+    )
 
 
 def plot_radar_from_config(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     config: dict[str, Any],
     index: str | int,
     index_compare: str | int | None = None,
@@ -91,7 +96,7 @@ def plot_radar_from_config(
 
 
 def plot_radar(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     columns: Sequence[str],
     index: str | int,
     index_compare: str | int | None = None,
@@ -129,16 +134,20 @@ def plot_radar(
 
     if columns_display:
         mapper = dict(zip(columns, columns_display, strict=True))
-        data = data.rename(mapper, axis=1)
+        data = data.rename(mapper)
         columns = list(columns_display)
 
         if lower_is_better:
             lower_is_better = [mapper[v] for v in lower_is_better]
 
     if min_values == "auto":
-        min_values = data[columns].quantile(0.05).tolist()
+        min_values = data.select(
+            pl.col(columns).fill_nan(None).quantile(0.05, interpolation="linear")
+        ).row(0)
     if max_values == "auto":
-        max_values = data[columns].quantile(0.95).tolist()
+        max_values = data.select(
+            pl.col(columns).fill_nan(None).quantile(0.95, interpolation="linear")
+        ).row(0)
 
     radar = Radar(
         params=columns,
@@ -154,16 +163,15 @@ def plot_radar(
         ax=ax, facecolor=constant.RADAR_COLOURS[0], edgecolor=constant.RADAR_COLOURS[1]
     )
 
-    # Keep only the columns we want to plot - use iloc[0] to get Series reliably
-    values = get_record(data, index)[columns].iloc[0]
+    values = get_record(data, index).select(columns).row(0)
 
-    if index_compare:
+    if index_compare is not None:
         if index_compare == "average":
             # Compute average of the plotting columns across the whole dataset
-            values_compare = data[columns].mean(axis=0)
+            values_compare = data.select(pl.col(columns).fill_nan(None).mean()).row(0)
 
         else:
-            values_compare = get_record(data, index_compare)[columns].iloc[0]
+            values_compare = get_record(data, index_compare).select(columns).row(0)
 
         radar.draw_radar_compare(
             values,

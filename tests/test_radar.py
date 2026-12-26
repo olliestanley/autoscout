@@ -4,7 +4,7 @@ Unit tests for autoscout.vis.radar module.
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
-import pandas as pd
+import polars as pl
 import pytest
 from mplsoccer import Radar
 
@@ -12,9 +12,9 @@ from autoscout.vis import radar
 
 
 @pytest.fixture
-def radar_data() -> pd.DataFrame:
+def radar_data() -> pl.DataFrame:
     """Sample data for radar chart tests."""
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "player": ["Alice", "Bob", "Charlie", "Diana", "Eve"],
             "team": ["Team A", "Team A", "Team B", "Team B", "Team C"],

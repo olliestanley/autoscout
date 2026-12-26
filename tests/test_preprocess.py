@@ -3,7 +3,7 @@ Unit tests for autoscout.preprocess module.
 """
 
 import numpy as np
-import pandas as pd
+import polars as pl
 import pytest
 
 from autoscout import preprocess
@@ -14,8 +14,8 @@ class TestCombineData:
 
     def test_combine_data_basic(self):
         """Should concatenate DataFrames vertically."""
-        df1 = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
-        df2 = pd.DataFrame({"a": [5, 6], "b": [7, 8]})
+        df1 = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
+        df2 = pl.DataFrame({"a": [5, 6], "b": [7, 8]})
 
         result = preprocess.combine_data([df1, df2])
 
@@ -23,19 +23,10 @@ class TestCombineData:
         assert list(result["a"]) == [1, 2, 5, 6]
         assert list(result["b"]) == [3, 4, 7, 8]
 
-    def test_combine_data_resets_index(self):
-        """Should reset index after combining."""
-        df1 = pd.DataFrame({"a": [1, 2]}, index=[0, 1])
-        df2 = pd.DataFrame({"a": [3, 4]}, index=[0, 1])
-
-        result = preprocess.combine_data([df1, df2])
-
-        assert list(result.index) == [0, 1, 2, 3]
-
     def test_combine_data_inner_join_drops_extra_columns(self):
         """Should drop columns not in all DataFrames with retain_nans=False."""
-        df1 = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
-        df2 = pd.DataFrame({"a": [5, 6], "c": [7, 8]})
+        df1 = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
+        df2 = pl.DataFrame({"a": [5, 6], "c": [7, 8]})
 
         result = preprocess.combine_data([df1, df2], retain_nans=False)
 
@@ -45,20 +36,20 @@ class TestCombineData:
 
     def test_combine_data_outer_join_retains_all_columns(self):
         """Should retain all columns with retain_nans=True."""
-        df1 = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
-        df2 = pd.DataFrame({"a": [5, 6], "c": [7, 8]})
+        df1 = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
+        df2 = pl.DataFrame({"a": [5, 6], "c": [7, 8]})
 
         result = preprocess.combine_data([df1, df2], retain_nans=True)
 
         assert "a" in result.columns
         assert "b" in result.columns
         assert "c" in result.columns
-        assert pd.isna(result["b"].iloc[2])
-        assert pd.isna(result["c"].iloc[0])
+        assert result["b"][2] is None
+        assert result["c"][0] is None
 
     def test_combine_data_multiple_dataframes(self):
         """Should combine more than two DataFrames."""
-        dfs = [pd.DataFrame({"a": [i]}) for i in range(5)]
+        dfs = [pl.DataFrame({"a": [i]}) for i in range(5)]
 
         result = preprocess.combine_data(dfs)
 
@@ -76,7 +67,7 @@ class TestRolling:
 
     def test_rolling_mean_basic(self):
         """Should calculate rolling mean correctly."""
-        df = pd.DataFrame({"val": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]})
+        df = pl.DataFrame({"val": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]})
 
         result = preprocess.rolling(
             df, ["val"], roll_length=3, min_periods=1, dropna=False
@@ -86,11 +77,11 @@ class TestRolling:
         # First value: just 1 -> mean = 1
         # Second value: 1,2 -> mean = 1.5
         # Third value: 1,2,3 -> mean = 2
-        assert result["val_roll_mean"].iloc[2] == 2.0
+        assert result["val_roll_mean"][2] == 2.0
 
     def test_rolling_sum(self):
         """Should calculate rolling sum when reduction='sum'."""
-        df = pd.DataFrame({"val": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]})
+        df = pl.DataFrame({"val": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]})
 
         result = preprocess.rolling(
             df, ["val"], roll_length=3, min_periods=3, reduction="sum", dropna=False
@@ -98,12 +89,12 @@ class TestRolling:
 
         assert "val_roll_sum" in result.columns
         # Third value onwards: sum of 3 values
-        assert result["val_roll_sum"].iloc[2] == 6.0  # 1+2+3
-        assert result["val_roll_sum"].iloc[3] == 9.0  # 2+3+4
+        assert result["val_roll_sum"][2] == 6.0  # 1+2+3
+        assert result["val_roll_sum"][3] == 9.0  # 2+3+4
 
     def test_rolling_multiple_columns(self):
         """Should handle multiple columns."""
-        df = pd.DataFrame({"a": [1, 2, 3, 4, 5], "b": [5, 4, 3, 2, 1]})
+        df = pl.DataFrame({"a": [1, 2, 3, 4, 5], "b": [5, 4, 3, 2, 1]})
 
         result = preprocess.rolling(
             df, ["a", "b"], roll_length=2, min_periods=1, dropna=False
@@ -114,7 +105,7 @@ class TestRolling:
 
     def test_rolling_does_not_modify_original(self):
         """Should not modify original DataFrame."""
-        df = pd.DataFrame({"val": [1, 2, 3, 4, 5]})
+        df = pl.DataFrame({"val": [1, 2, 3, 4, 5]})
         original_columns = list(df.columns)
 
         preprocess.rolling(df, ["val"], roll_length=2, min_periods=1)
@@ -123,7 +114,7 @@ class TestRolling:
 
     def test_rolling_dropna_true(self):
         """Should drop rows with NaN values when dropna=True."""
-        df = pd.DataFrame({"val": [1, 2, 3, 4, 5]})
+        df = pl.DataFrame({"val": [1, 2, 3, 4, 5]})
 
         result = preprocess.rolling(
             df, ["val"], roll_length=3, min_periods=3, dropna=True
@@ -134,7 +125,7 @@ class TestRolling:
 
     def test_rolling_preserves_other_columns(self):
         """Should preserve columns not involved in rolling."""
-        df = pd.DataFrame({"val": [1, 2, 3, 4, 5], "other": ["a", "b", "c", "d", "e"]})
+        df = pl.DataFrame({"val": [1, 2, 3, 4, 5], "other": ["a", "b", "c", "d", "e"]})
 
         result = preprocess.rolling(
             df, ["val"], roll_length=2, min_periods=1, dropna=False
@@ -148,7 +139,7 @@ class TestClampByPercentiles:
 
     def test_clamp_basic(self):
         """Should clamp outliers to percentile values."""
-        df = pd.DataFrame({"val": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]})
+        df = pl.DataFrame({"val": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]})
 
         result = preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
 
@@ -157,7 +148,7 @@ class TestClampByPercentiles:
 
     def test_clamp_symmetric(self):
         """Should clamp both high and low outliers."""
-        df = pd.DataFrame({"val": [-100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]})
+        df = pl.DataFrame({"val": [-100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]})
 
         result = preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
 
@@ -166,7 +157,7 @@ class TestClampByPercentiles:
 
     def test_clamp_does_not_modify_original(self):
         """Should not modify original DataFrame."""
-        df = pd.DataFrame({"val": [0, 1, 2, 3, 100]})
+        df = pl.DataFrame({"val": [0, 1, 2, 3, 100]})
         original_max = df["val"].max()
 
         preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
@@ -175,7 +166,7 @@ class TestClampByPercentiles:
 
     def test_clamp_multiple_columns(self):
         """Should clamp multiple columns independently."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "a": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 100],
                 "b": [-50, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -189,7 +180,7 @@ class TestClampByPercentiles:
 
     def test_clamp_preserves_other_columns(self):
         """Should not affect columns not in the list."""
-        df = pd.DataFrame({"val": [0, 1, 100], "other": [0, 1, 100]})
+        df = pl.DataFrame({"val": [0, 1, 100], "other": [0, 1, 100]})
 
         result = preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
 
@@ -202,17 +193,17 @@ class TestAdjustPer90:
 
     def test_adjust_per_90_basic(self):
         """Should adjust values to per-90-minute basis."""
-        df = pd.DataFrame({"minutes": [90, 180, 45], "goals": [1, 4, 1]})
+        df = pl.DataFrame({"minutes": [90, 180, 45], "goals": [1, 4, 1]})
 
         result = preprocess.adjust_per_90(df, ["goals"])
 
-        assert result["goals"].iloc[0] == pytest.approx(1.0)  # 1 goal in 90 min
-        assert result["goals"].iloc[1] == pytest.approx(2.0)  # 4 goals in 180 min
-        assert result["goals"].iloc[2] == pytest.approx(2.0)  # 1 goal in 45 min
+        assert result["goals"][0] == pytest.approx(1.0)  # 1 goal in 90 min
+        assert result["goals"][1] == pytest.approx(2.0)  # 4 goals in 180 min
+        assert result["goals"][2] == pytest.approx(2.0)  # 1 goal in 45 min
 
     def test_adjust_per_90_multiple_columns(self):
         """Should adjust multiple columns."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "minutes": [90, 180],
                 "goals": [1, 4],
@@ -222,25 +213,25 @@ class TestAdjustPer90:
 
         result = preprocess.adjust_per_90(df, ["goals", "assists"])
 
-        assert result["goals"].iloc[0] == pytest.approx(1.0)
-        assert result["assists"].iloc[0] == pytest.approx(2.0)
-        assert result["assists"].iloc[1] == pytest.approx(1.0)
+        assert result["goals"][0] == pytest.approx(1.0)
+        assert result["assists"][0] == pytest.approx(2.0)
+        assert result["assists"][1] == pytest.approx(1.0)
 
     def test_adjust_per_90_does_not_modify_original(self):
         """Should not modify original DataFrame."""
-        df = pd.DataFrame({"minutes": [180], "goals": [4]})
+        df = pl.DataFrame({"minutes": [180], "goals": [4]})
 
         preprocess.adjust_per_90(df, ["goals"])
 
-        assert df["goals"].iloc[0] == 4
+        assert df["goals"][0] == 4
 
     def test_adjust_per_90_preserves_minutes_column(self):
         """Should not modify the minutes column."""
-        df = pd.DataFrame({"minutes": [180], "goals": [4]})
+        df = pl.DataFrame({"minutes": [180], "goals": [4]})
 
         result = preprocess.adjust_per_90(df, ["goals"])
 
-        assert result["minutes"].iloc[0] == 180
+        assert result["minutes"][0] == 180
 
 
 class TestAdjustPossessionDef:
@@ -303,7 +294,7 @@ class TestFilterCategories:
 
     def test_filter_categories_retain(self):
         """Should keep only specified category columns."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "goals": [1, 2],
                 "assists": [3, 4],
@@ -322,7 +313,7 @@ class TestFilterCategories:
 
     def test_filter_categories_drop(self):
         """Should drop specified category columns when retain=False."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "goals": [1, 2],
                 "assists": [3, 4],

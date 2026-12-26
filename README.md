@@ -36,15 +36,17 @@ Rerun after matchdays. Pannadata schedules daily updates. The first run download
 Under `data/pannadata/eng1/2027/`, `player_matches.csv` contains positive-minute appearances, `players.csv` has one row per player and club (including keepers), and `team_matches.csv` has one row per side per game. Position uses the most minutes in a starting role and is blank for substitute-only players. Use IDs to distinguish namesakes.
 
 ```python
+import polars as pl
+
 from autoscout import analyse, preprocess, search, util
 from autoscout.vis import radar
 
 players = util.load_csv("data/pannadata/eng1/2027/players.csv")
-pool = search.search(players, {"gte": {"minutes": 450}}).dropna(subset=["npxg"])
-pool = pool[pool.position != "Goalkeeper"].reset_index(drop=True)
+pool = search.search(players, {"gte": {"minutes": 450}}).drop_nulls("npxg")
+pool = pool.filter(pl.col("position") != "Goalkeeper")
 columns = ["npxg", "shots", "key_passes", "touches_att_pen_area", "ball_recoveries"]
 rates = preprocess.adjust_per_90(pool, columns)
-target = int(rates.npxg.idxmax())  # or choose any row in the pool
+target = rates["npxg"].arg_max()  # or choose any row in the pool
 similar = search.search_similar(rates, columns, target, num=6)
 ratings = analyse.estimate_style_ratings(
     pool, util.load_json("config/rating_inputs.json")

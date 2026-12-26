@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 import numpy as np
-import pandas as pd
-from bokeh.models import ColumnDataSource, HoverTool
+import polars as pl
+from bokeh.models import ColumnDataSource, HoverTool, Range1d
 from bokeh.models.annotations import LabelSet
 from bokeh.plotting import figure
 from bokeh.plotting._figure import figure as Figure
@@ -10,7 +10,7 @@ from bokeh.transform import factor_cmap
 
 
 def lines(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     x_columns: Sequence[str],
     y_columns: Sequence[str],
     colors: Sequence[str],
@@ -48,13 +48,13 @@ def lines(
 
     plot: Figure = figure(**kwargs)
 
-    source = ColumnDataSource(data)
+    source = ColumnDataSource({column.name: column.to_numpy() for column in data})
 
     for x, y, col, leg in zip(x_columns, y_columns, colors, legend_labels, strict=True):
         plot.line(x, y, color=col, source=source, legend_label=leg)
 
         if trends:
-            regr = np.polyfit(data[x], data[y], deg=1, full=True)
+            regr = np.polyfit(data[x].to_numpy(), data[y].to_numpy(), deg=1, full=True)
             slope, intercept = regr[0][:2]
             trend = [intercept + slope * v for v in data[x]]
             plot.line(data[x].to_numpy(), trend, color=col, line_dash="dashed")
@@ -72,9 +72,9 @@ def lines(
         vs1_y, vs2_y = [y_columns[v] for v in vshade]
         vs1_x = x_columns[vshade[0]]
 
-        compare = data[vs1_y] > data[vs2_y]
+        compare = data[vs1_y].to_numpy() > data[vs2_y].to_numpy()
 
-        diff = compare.diff().fillna(0).abs()
+        diff = np.diff(compare, prepend=compare[:1])
         change_indices = [
             0,
         ] + [idx for idx, d in enumerate(diff) if d]
@@ -106,7 +106,7 @@ def lines(
 
 
 def scatter(
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     x: str,
     y: str,
     size: str | None = None,
@@ -134,10 +134,11 @@ def scatter(
         Bokeh Figure used for chart.
     """
 
-    x_range = (data[x].min(), data[x].max() + 5)
-    plot: Figure = figure(x_range=x_range, **kwargs)  # type: ignore[arg-type]
+    x_values = data[x].cast(pl.Float64).drop_nulls().to_numpy()
+    x_range = Range1d(float(np.nanmin(x_values)), float(np.nanmax(x_values)) + 5)
+    plot: Figure = figure(x_range=x_range, **kwargs)
 
-    source = ColumnDataSource(data)
+    source = ColumnDataSource({column.name: column.to_numpy() for column in data})
 
     scatter_args = {
         "x": x,
@@ -151,7 +152,7 @@ def scatter(
         if not palette:
             raise ValueError("Must pass `palette` with `color`")
 
-        factors = list(data[color].unique())
+        factors = data[color].unique(maintain_order=True).to_list()
         cmap = factor_cmap(color, palette=palette, factors=factors)
 
         scatter_args["color"] = cmap  # type: ignore[assignment]
@@ -166,7 +167,7 @@ def scatter(
 
 def add_means(
     plot: Figure,
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     x: str,
     y: str,
 ) -> Figure:
@@ -184,11 +185,12 @@ def add_means(
         Bokeh Figure used for chart.
     """
 
-    x_avgs = [data[x].mean()] * 2
-    x_lims = [data[y].min(), data[y].max()]
-
-    y_avgs = [data[y].mean()] * 2
-    y_lims = [data[x].min(), data[x].max()]
+    x_values = data[x].cast(pl.Float64).to_numpy()
+    y_values = data[y].cast(pl.Float64).to_numpy()
+    x_avgs = [float(np.nanmean(x_values))] * 2
+    x_lims = [float(np.nanmin(y_values)), float(np.nanmax(y_values))]
+    y_avgs = [float(np.nanmean(y_values))] * 2
+    y_lims = [float(np.nanmin(x_values)), float(np.nanmax(x_values))]
 
     plot.line(x_avgs, x_lims, line_dash="dashed", color="black")
     plot.line(y_lims, y_avgs, line_dash="dashed", color="black")
@@ -198,7 +200,7 @@ def add_means(
 
 def add_labels(
     plot: Figure,
-    data: pd.DataFrame,
+    data: pl.DataFrame,
     x: str,
     y: str,
     label: str = "player",
@@ -219,7 +221,7 @@ def add_labels(
         Bokeh Figure used for chart.
     """
 
-    source = ColumnDataSource(data)
+    source = ColumnDataSource({column.name: column.to_numpy() for column in data})
 
     plot.add_layout(
         LabelSet(

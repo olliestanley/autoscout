@@ -3,12 +3,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import polars as pl
 from sklearn.preprocessing import minmax_scale
 
 
-def get_record(data: pd.DataFrame, index: str | int) -> pd.DataFrame:
+def get_record(data: pl.DataFrame, index: str | int) -> pl.DataFrame:
     """
     Get a single row from the given DataFrame, based on a contextually interpreted
     `index` value.
@@ -16,7 +15,7 @@ def get_record(data: pd.DataFrame, index: str | int) -> pd.DataFrame:
     Args:
         data: Initial DataFrame to get a row from.
         index: Identifier for the row. If `index` is of type `int`, it will be used as
-            a row index, so the result will be `data.iloc[index]`. If `index` is of
+            a row index, so the result will be `data[index]`. If `index` is of
             type `str` it will be used to obtain a row by matching `index` to a player
             or team name column. If both a player and team column are present, player
             is preferred. If there are multiple matches, the row with the greatest
@@ -27,21 +26,20 @@ def get_record(data: pd.DataFrame, index: str | int) -> pd.DataFrame:
     """
 
     if isinstance(index, int):
-        return data.iloc[[index]]
+        return data[index]
 
-    player = "player" in data.columns
-    data = data[data["player" if player else "team"] == index]
-
-    if len(data.index) > 1:
-        # Use .to_numpy().argmax() for positional index with iloc (pandas 2.x compatibility)
-        return data.iloc[[int(data["minutes"].to_numpy().argmax())]]
-
-    return data
+    name_column = "player" if "player" in data.columns else "team"
+    matches = data.filter(pl.col(name_column) == index)
+    if matches.height > 1:
+        return matches.sort(
+            "minutes", descending=True, nulls_last=True, maintain_order=True
+        ).head(1)
+    return matches
 
 
 def min_max_scale(
-    data: pd.DataFrame, columns: Sequence[str], inplace: bool = False
-) -> pd.DataFrame:
+    data: pl.DataFrame, columns: Sequence[str], inplace: bool = False
+) -> pl.DataFrame:
     """
     Scale selected `columns` in `data` to [0, 1].
 
@@ -54,10 +52,13 @@ def min_max_scale(
         DataFrame with selected columns scaled.
     """
 
-    if not inplace:
-        data = data.copy(deep=True)
-    data[columns] = minmax_scale(data[columns])
-    return data
+    scaled = minmax_scale(data.select(columns).to_numpy())
+    values = pl.DataFrame(scaled, schema=list(columns), orient="row")
+    if inplace:
+        for column in columns:
+            data.replace_column(data.get_column_index(column), values[column])
+        return data
+    return data.with_columns(values)
 
 
 def load_json(
@@ -75,24 +76,13 @@ def load_json(
     return loaded_json
 
 
-def load_csv(
-    file_path: str | Path, format: str = "pandas", **kwargs
-) -> pd.DataFrame | pl.DataFrame:
-    """
-    Load `file_path` from CSV to DataFrame.
-
-    Args:
-        file_path: Path to CSV file.
-        format: Format to load CSV as. Options: "pandas" (default), "polars".
-    """
-
-    file_path = Path(file_path)
-    load_function = pl.read_csv if format == "polars" else pd.read_csv
-    return load_function(file_path, **kwargs)
+def load_csv(file_path: str | Path, **kwargs) -> pl.DataFrame:
+    """Load a CSV file. Keyword arguments are passed to Polars."""
+    return pl.read_csv(file_path, **kwargs)
 
 
 def write_csv(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     out_dir: str | Path,
     basename: str,
     **kwargs,
@@ -104,7 +94,7 @@ def write_csv(
         df: DataFrame to write.
         out_dir: Directory to write in.
         basename: Stem for the file name to write to.
-        **kwargs: Passed to `DataFrame.to_csv()`.
+        **kwargs: Passed to `DataFrame.write_csv()`.
 
     Returns:
         Path to the written CSV.
@@ -113,5 +103,5 @@ def write_csv(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{basename}.csv"
-    df.to_csv(out_path, **kwargs)
+    df.write_csv(out_path, **kwargs)
     return out_path

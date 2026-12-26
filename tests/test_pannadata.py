@@ -1,7 +1,7 @@
 import io
 import json
 
-import pandas as pd
+import polars as pl
 import pytest
 
 from autoscout.data import pannadata as panna
@@ -32,39 +32,42 @@ def sample():
             accurate_pass=completed,
         )
         rows.append(row)
-    shots = pd.DataFrame(
+    shots = pl.DataFrame(
         [["a", "red", "p", "Penalty", 0.8], ["b", "red", "p", "OpenPlay", 0.2]],
-        columns=[*panna.KEY, "situation", "xg"],
+        schema=[*panna.KEY, "situation", "xg"],
+        orient="row",
     )
-    return pd.DataFrame(rows), shots
+    return pl.DataFrame(rows), shots
 
 
 def test_tables(sample):
     matches = panna.player_matches(*sample)
     assert len(matches) == 4
-    players = panna.season_players(matches).set_index("player_id")
+    players = panna.season_players(matches)
     assert len(players) == 2
-    assert players.loc[
-        "p", ["minutes", "passes_pct", "position", "xg", "npxg"]
-    ].tolist() == [120, 50, "Midfielder", 1, 0.2]
+    assert (
+        players.filter(pl.col("player_id") == "p")
+        .select("minutes", "passes_pct", "position", "xg", "npxg")
+        .row(0)
+    ) == (120, 50, "Midfielder", 1, 0.2)
     teams = panna.team_matches(matches)
-    blue = teams[teams.team == "blue"]
-    assert blue.opponent.tolist() == ["red", "red"]
-    assert blue.xg_against.tolist() == [0.8, 0.2]
-    assert blue.xg_for.tolist() == [0, 0]
+    blue = teams.filter(pl.col("team") == "blue")
+    assert blue["opponent"].to_list() == ["red", "red"]
+    assert blue["xg_against"].to_list() == [0.8, 0.2]
+    assert blue["xg_for"].to_list() == [0, 0]
 
 
-@pytest.mark.parametrize("missing", ["value", "event"])
+@pytest.mark.parametrize("missing", ["null", "nan", "event"])
 def test_incomplete_shots(sample, missing):
     stats, shots = sample
-    if missing == "value":
-        shots.loc[1, "xg"] = float("nan")
+    if missing == "event":
+        shots = shots.head(1)
     else:
-        shots = shots.iloc[:1]
+        shots[1, "xg"] = float("nan") if missing == "nan" else None
     matches = panna.player_matches(stats, shots)
-    players = panna.season_players(matches)
-    assert players.loc[players.player_id == "p", ["xg", "npxg"]].isna().all().all()
-    assert panna.team_matches(matches).xg_against.isna().sum() == 1
+    player = panna.season_players(matches).filter(pl.col("player_id") == "p")
+    assert player.select("xg", "npxg").row(0) == (None, None)
+    assert panna.team_matches(matches)["xg_against"].null_count() == 1
 
 
 def test_refresh(tmp_path, monkeypatch):
@@ -94,11 +97,8 @@ def test_refresh(tmp_path, monkeypatch):
 
 
 def test_parquet(tmp_path, sample):
-    pl = pytest.importorskip("polars")
     for name, frame in zip(panna.ASSETS, sample, strict=True):
-        table = pl.DataFrame(
-            frame.rename(columns={"mins_played": "minsPlayed"}).to_dict("list")
-        )
+        table = frame.rename({"mins_played": "minsPlayed"}, strict=False)
         table.with_columns(
             competition=pl.lit("EPL"), season=pl.lit("2026-2027")
         ).write_parquet(tmp_path / name)
@@ -109,9 +109,13 @@ def test_parquet(tmp_path, sample):
 
 def test_unmatched_shooter(sample):
     stats, shots = sample
-    shots.loc[len(shots)] = ["a", "red", "r", "OpenPlay", 0.3]
+    shots = shots.vstack(
+        pl.DataFrame(
+            [("a", "red", "r", "OpenPlay", 0.3)], schema=shots.schema, orient="row"
+        )
+    )
     matches = panna.player_matches(stats, shots)
     teams = panna.team_matches(matches)
-    assert teams.xg_for.isna().sum() == 1
-    assert teams.xg_against.isna().sum() == 1
-    assert matches.xg.notna().all()
+    assert teams["xg_for"].null_count() == 1
+    assert teams["xg_against"].null_count() == 1
+    assert matches["xg"].null_count() == 0

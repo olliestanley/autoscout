@@ -5,8 +5,9 @@ Unit tests for autoscout.util module.
 import tempfile
 from pathlib import Path
 
-import pandas as pd
+import polars as pl
 import pytest
+from polars.testing import assert_series_equal
 
 from autoscout import util
 
@@ -18,29 +19,29 @@ class TestGetRecord:
         """Should return single-row DataFrame when given integer index."""
         result = util.get_record(sample_player_data, 0)
 
-        assert isinstance(result, pd.DataFrame)
+        assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
-        assert result["player"].iloc[0] == "Alice"
+        assert result["player"][0] == "Alice"
 
     def test_get_record_by_integer_index_middle(self, sample_player_data):
         """Should return correct row for middle index."""
         result = util.get_record(sample_player_data, 3)
 
-        assert isinstance(result, pd.DataFrame)
+        assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
-        assert result["player"].iloc[0] == "Diana"
+        assert result["player"][0] == "Diana"
 
     def test_get_record_by_player_name_unique(self, sample_player_data):
         """Should return single-row DataFrame when player name is unique."""
         result = util.get_record(sample_player_data, "Bob")
 
-        assert isinstance(result, pd.DataFrame)
+        assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
-        assert result["player"].iloc[0] == "Bob"
+        assert result["player"][0] == "Bob"
 
     def test_get_record_by_player_name_with_duplicates(self):
         """Should return row with highest minutes when multiple matches exist."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "player": ["John", "John", "Jane"],
                 "minutes": [90, 180, 270],
@@ -49,14 +50,14 @@ class TestGetRecord:
         )
         result = util.get_record(df, "John")
 
-        assert isinstance(result, pd.DataFrame)
+        assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
-        assert result["minutes"].iloc[0] == 180
-        assert result["goals"].iloc[0] == 3
+        assert result["minutes"][0] == 180
+        assert result["goals"][0] == 3
 
     def test_get_record_by_team_name_when_no_player_column(self):
         """Should use team column when player column is absent."""
-        df = pd.DataFrame(
+        df = pl.DataFrame(
             {
                 "team": ["Team A", "Team B", "Team A"],
                 "minutes": [100, 200, 300],
@@ -65,17 +66,17 @@ class TestGetRecord:
         )
         result = util.get_record(df, "Team A")
 
-        assert isinstance(result, pd.DataFrame)
+        assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
-        assert result["minutes"].iloc[0] == 300  # highest minutes for Team A
+        assert result["minutes"][0] == 300  # highest minutes for Team A
 
     def test_get_record_returns_dataframe_not_series(self, sample_player_data):
         """Should always return DataFrame, not Series."""
         result_int = util.get_record(sample_player_data, 0)
         result_str = util.get_record(sample_player_data, "Alice")
 
-        assert isinstance(result_int, pd.DataFrame)
-        assert isinstance(result_str, pd.DataFrame)
+        assert isinstance(result_int, pl.DataFrame)
+        assert isinstance(result_str, pl.DataFrame)
 
 
 class TestMinMaxScale:
@@ -92,17 +93,17 @@ class TestMinMaxScale:
 
     def test_min_max_scale_preserves_other_columns(self, sample_player_data):
         """Should not modify columns not specified for scaling."""
-        original_minutes = sample_player_data["minutes"].copy()
+        original_minutes = sample_player_data["minutes"].clone()
         result = util.min_max_scale(sample_player_data, ["goals"])
 
-        pd.testing.assert_series_equal(result["minutes"], original_minutes)
+        assert_series_equal(result["minutes"], original_minutes)
 
     def test_min_max_scale_does_not_modify_original(self, sample_player_data):
         """Should not modify original DataFrame when inplace=False."""
-        original_goals = sample_player_data["goals"].copy()
+        original_goals = sample_player_data["goals"].clone()
         util.min_max_scale(sample_player_data, ["goals"], inplace=False)
 
-        pd.testing.assert_series_equal(sample_player_data["goals"], original_goals)
+        assert_series_equal(sample_player_data["goals"], original_goals)
 
     def test_min_max_scale_inplace(self, sample_player_data):
         """Should modify original DataFrame when inplace=True."""
@@ -123,7 +124,7 @@ class TestMinMaxScale:
 
     def test_min_max_scale_single_value_column(self):
         """Should handle column with single unique value."""
-        df = pd.DataFrame({"a": [5, 5, 5], "b": [1, 2, 3]})
+        df = pl.DataFrame({"a": [5, 5, 5], "b": [1, 2, 3]})
         result = util.min_max_scale(df, ["a", "b"])
 
         # Single value column becomes all 0s after min-max scaling
@@ -135,15 +136,15 @@ class TestMinMaxScale:
 class TestLoadCsv:
     """Tests for util.load_csv function."""
 
-    def test_load_csv_polars(self, sample_player_data):
-        """Should load CSV as polars DataFrame when specified."""
-        import polars as pl
+    def test_load_csv(self, sample_player_data, tmp_path):
+        """Should load a CSV into a Polars DataFrame."""
+        path = tmp_path / "players.csv"
+        sample_player_data.write_csv(path)
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
-            sample_player_data.to_csv(f.name, index=False)
-            result = util.load_csv(f.name, format="polars")
+        result = util.load_csv(path)
 
         assert isinstance(result, pl.DataFrame)
+        assert result.equals(sample_player_data)
 
 
 class TestWriteCsv:

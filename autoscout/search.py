@@ -1,14 +1,14 @@
 from collections.abc import Sequence
-from typing import Any
 
-import pandas as pd
+import numpy as np
+import polars as pl
 from scipy.spatial import distance
 from sklearn.preprocessing import MinMaxScaler
 
 from autoscout.util import get_record
 
 
-def search(data: pd.DataFrame, criteria: dict[str, dict[str, float]]) -> pd.DataFrame:
+def search(data: pl.DataFrame, criteria: dict[str, dict[str, float]]) -> pl.DataFrame:
     """
     Search a DataFrame for rows which match numerical `criteria`.
 
@@ -32,18 +32,18 @@ def search(data: pd.DataFrame, criteria: dict[str, dict[str, float]]) -> pd.Data
     """
 
     for stat, value in criteria.get("gte", dict()).items():
-        data = data[data[stat] >= value]
+        data = data.filter(pl.col(stat).fill_nan(None) >= value)
     for stat, value in criteria.get("eq", dict()).items():
-        data = data[data[stat] == value]
+        data = data.filter(pl.col(stat).fill_nan(None) == value)
     for stat, value in criteria.get("lte", dict()).items():
-        data = data[data[stat] <= value]
+        data = data.filter(pl.col(stat).fill_nan(None) <= value)
 
     return data
 
 
 def search_similar(
-    data: pd.DataFrame, columns: Sequence[str], index: str | int, num: int = 5
-) -> pd.DataFrame:
+    data: pl.DataFrame, columns: Sequence[str], index: str | int, num: int = 5
+) -> pl.DataFrame:
     """
     Search `data` for `num` records which are most similar to the record at the given
     `index`, using `columns` as data points to assess similarity of. This may allow
@@ -66,23 +66,10 @@ def search_similar(
         acquired by `index`.
     """
 
-    data = data.copy(deep=True)
     scaler = MinMaxScaler()
-
-    baseline = get_record(data, index)[list(columns)]
-    data_relevant = data[list(columns)]
-
-    data_relevant = pd.DataFrame(
-        scaler.fit_transform(data_relevant), columns=list(columns)
-    )
-    baseline_scaled = pd.DataFrame(scaler.transform(baseline), columns=list(columns))
-    baseline_series: pd.Series[Any] = baseline_scaled.iloc[0]
-
-    indices: list[int] = (
-        data_relevant.apply(
-            lambda col: distance.euclidean(baseline_series, col), axis=1
-        )
-        .nsmallest(num)
-        .index.to_list()
-    )
-    return data.iloc[indices]
+    baseline = get_record(data, index).select(columns)
+    scaled = scaler.fit_transform(data.select(columns))
+    baseline_scaled = scaler.transform(baseline)
+    distances = distance.cdist(scaled, baseline_scaled).ravel()
+    indices = np.argsort(distances, kind="stable")[:num]
+    return data[indices]
