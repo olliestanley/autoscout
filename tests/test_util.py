@@ -64,11 +64,3 @@ class TestGetRecord:
         assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
         assert result["minutes"][0] == 300  # highest minutes for Team A
-
-    def test_get_record_returns_dataframe_not_series(self, sample_player_data):
-        """Should always return DataFrame, not Series."""
-        result_int = util.get_record(sample_player_data, 0)
-        result_str = util.get_record(sample_player_data, "Alice")
-
-        assert isinstance(result_int, pl.DataFrame)
-        assert isinstance(result_str, pl.DataFrame)

@@ -4,6 +4,7 @@ Unit tests for autoscout.preprocess module.
 
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from autoscout import preprocess
 
@@ -61,104 +62,50 @@ class TestCombineData:
             preprocess.combine_data([])
 
 
-class TestClampByPercentiles:
-    """Tests for preprocess.clamp_by_percentiles function."""
+def test_clamp_by_percentiles_clips_each_selected_column_to_its_own_bounds():
+    data = pl.DataFrame(
+        {
+            "a": [0, 10, 20, 30, 100],
+            "b": [1000, 60, 40, 20, -20],
+            "other": [0, 10, 20, 30, 100],
+        }
+    )
+    original = data.clone()
 
-    def test_clamp_basic(self):
-        """Should clamp outliers to percentile values."""
-        df = pl.DataFrame({"val": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]})
+    result = preprocess.clamp_by_percentiles(data, ["a", "b"], alpha=0.125)
 
-        result = preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
-
-        assert result["val"].max() < 100
-        assert result["val"].min() >= 0
-
-    def test_clamp_symmetric(self):
-        """Should clamp both high and low outliers."""
-        df = pl.DataFrame({"val": [-100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100]})
-
-        result = preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
-
-        assert result["val"].max() < 100
-        assert result["val"].min() > -100
-
-    def test_clamp_does_not_modify_original(self):
-        """Should not modify original DataFrame."""
-        df = pl.DataFrame({"val": [0, 1, 2, 3, 100]})
-        original_max = df["val"].max()
-
-        preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
-
-        assert df["val"].max() == original_max
-
-    def test_clamp_multiple_columns(self):
-        """Should clamp multiple columns independently."""
-        df = pl.DataFrame(
+    assert_frame_equal(
+        result,
+        pl.DataFrame(
             {
-                "a": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 100],
-                "b": [-50, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+                "a": [5.0, 10.0, 20.0, 30.0, 65.0],
+                "b": [530.0, 60.0, 40.0, 20.0, 0.0],
+                "other": [0, 10, 20, 30, 100],
             }
-        )
-
-        result = preprocess.clamp_by_percentiles(df, ["a", "b"], alpha=0.1)
-
-        assert result["a"].max() < 100
-        assert result["b"].min() > -50
-
-    def test_clamp_preserves_other_columns(self):
-        """Should not affect columns not in the list."""
-        df = pl.DataFrame({"val": [0, 1, 100], "other": [0, 1, 100]})
-
-        result = preprocess.clamp_by_percentiles(df, ["val"], alpha=0.1)
-
-        # "other" should be unchanged
-        assert result["other"].max() == 100
+        ),
+    )
+    assert_frame_equal(data, original)
 
 
-class TestAdjustPer90:
-    """Tests for preprocess.adjust_per_90 function."""
+def test_adjust_per_90_scales_selected_columns_and_preserves_input():
+    data = pl.DataFrame(
+        {"minutes": [90, 180, 45], "goals": [1, 4, 1], "assists": [2, 2, 0]}
+    )
+    original = data.clone()
 
-    def test_adjust_per_90_basic(self):
-        """Should adjust values to per-90-minute basis."""
-        df = pl.DataFrame({"minutes": [90, 180, 45], "goals": [1, 4, 1]})
+    result = preprocess.adjust_per_90(data, ["goals", "assists"])
 
-        result = preprocess.adjust_per_90(df, ["goals"])
-
-        assert result["goals"][0] == pytest.approx(1.0)  # 1 goal in 90 min
-        assert result["goals"][1] == pytest.approx(2.0)  # 4 goals in 180 min
-        assert result["goals"][2] == pytest.approx(2.0)  # 1 goal in 45 min
-
-    def test_adjust_per_90_multiple_columns(self):
-        """Should adjust multiple columns."""
-        df = pl.DataFrame(
+    assert_frame_equal(
+        result,
+        pl.DataFrame(
             {
-                "minutes": [90, 180],
-                "goals": [1, 4],
-                "assists": [2, 2],
+                "minutes": [90, 180, 45],
+                "goals": [1.0, 2.0, 2.0],
+                "assists": [2.0, 1.0, 0.0],
             }
-        )
-
-        result = preprocess.adjust_per_90(df, ["goals", "assists"])
-
-        assert result["goals"][0] == pytest.approx(1.0)
-        assert result["assists"][0] == pytest.approx(2.0)
-        assert result["assists"][1] == pytest.approx(1.0)
-
-    def test_adjust_per_90_does_not_modify_original(self):
-        """Should not modify original DataFrame."""
-        df = pl.DataFrame({"minutes": [180], "goals": [4]})
-
-        preprocess.adjust_per_90(df, ["goals"])
-
-        assert df["goals"][0] == 4
-
-    def test_adjust_per_90_preserves_minutes_column(self):
-        """Should not modify the minutes column."""
-        df = pl.DataFrame({"minutes": [180], "goals": [4]})
-
-        result = preprocess.adjust_per_90(df, ["goals"])
-
-        assert result["minutes"][0] == 180
+        ),
+    )
+    assert_frame_equal(data, original)
 
 
 class TestFilterCategories:

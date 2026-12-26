@@ -36,127 +36,61 @@ def close_figures():
     plt.close("all")
 
 
-class TestPlotRadar:
-    """Tests for radar.plot_radar function."""
+def test_radar_plots_selected_player_with_default_ranges(radar_data, monkeypatch):
+    calls = []
+    draw_radar = Radar.draw_radar
 
-    def test_returns_tuple(self, radar_data):
-        """Should return tuple of (Radar, Figure, Axes)."""
-        result = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-        )
+    def capture_radar(self, values, **kwargs):
+        calls.append(values)
+        return draw_radar(self, values, **kwargs)
 
-        assert isinstance(result, tuple)
-        assert len(result) == 3
+    monkeypatch.setattr(Radar, "draw_radar", capture_radar)
+    result, fig, ax = radar.plot_radar(
+        radar_data, ["goals", "assists", "tackles"], index="Alice"
+    )
 
-    def test_returns_radar_object(self, radar_data):
-        """First element should be mplsoccer Radar."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-        )
+    assert calls == [(15, 6, 15)]
+    assert isinstance(result, Radar)
+    assert isinstance(fig, mpl.figure.Figure)
+    assert isinstance(ax, mpl.axes.Axes)
+    assert ax.figure is fig
+    assert result.min_range.tolist() == pytest.approx([0.4, 1.4, 11])
+    assert result.max_range.tolist() == pytest.approx([14.4, 11.4, 107])
 
-        assert isinstance(r, Radar)
 
-    def test_returns_figure(self, radar_data):
-        """Second element should be matplotlib Figure."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-        )
+@pytest.mark.parametrize(
+    ("comparison", "expected"),
+    [("Bob", (12, 9, 20)), ("average", (7.4, 6.2, 44))],
+)
+def test_radar_draws_comparison_with_custom_labels_and_ranges(
+    radar_data, monkeypatch, comparison, expected
+):
+    calls = []
+    draw_compare = Radar.draw_radar_compare
 
-        assert isinstance(fig, mpl.figure.Figure)
+    def capture_comparison(self, values, compare_values, **kwargs):
+        calls.append((values, compare_values))
+        return draw_compare(self, values, compare_values, **kwargs)
 
-    def test_returns_axes(self, radar_data):
-        """Third element should be matplotlib Axes."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-        )
+    monkeypatch.setattr(Radar, "draw_radar_compare", capture_comparison)
+    labels = ["Goals Scored", "Assists Made", "Tackles Won"]
+    result, _, ax = radar.plot_radar(
+        radar_data,
+        ["goals", "assists", "tackles"],
+        index=2,
+        index_compare=comparison,
+        columns_display=labels,
+        lower_is_better=["tackles"],
+        min_values=[0, 0, 0],
+        max_values=[20, 15, 150],
+    )
 
-        assert isinstance(ax, mpl.axes.Axes)
-
-    def test_with_integer_index(self, radar_data):
-        """Should work with integer index."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index=0,
-        )
-
-        assert r is not None
-
-    def test_with_comparison_player(self, radar_data):
-        """Should work with comparison player."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-            index_compare="Bob",
-        )
-
-        assert r is not None
-
-    def test_with_comparison_average(self, radar_data):
-        """Should work with 'average' comparison."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-            index_compare="average",
-        )
-
-        assert r is not None
-
-    def test_with_display_names(self, radar_data):
-        """Should accept custom display names for columns."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-            columns_display=["Goals Scored", "Assists Made", "Tackles Won"],
-        )
-
-        assert r is not None
-
-    def test_with_lower_is_better(self, radar_data):
-        """Should accept lower_is_better columns."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-            lower_is_better=["tackles"],
-        )
-
-        assert r is not None
-
-    def test_with_manual_min_max(self, radar_data):
-        """Should accept manual min/max values."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-            min_values=[0, 0, 0],
-            max_values=[20, 15, 150],
-        )
-
-        assert r is not None
-
-    def test_auto_min_max(self, radar_data):
-        """Should calculate min/max automatically with 'auto'."""
-        r, fig, ax = radar.plot_radar(
-            radar_data,
-            columns=["goals", "assists", "tackles"],
-            index="Alice",
-            min_values="auto",
-            max_values="auto",
-        )
-
-        assert r is not None
+    ((selected, compared),) = calls
+    assert selected == (8, 12, 55)
+    assert compared == pytest.approx(expected)
+    assert set(labels) <= {label.get_text() for label in ax.texts}
+    assert result.min_range.tolist() == [0, 0, 150]
+    assert result.max_range.tolist() == [20, 15, 0]
 
 
 def test_peers_set_ranges_and_median(radar_data, monkeypatch):

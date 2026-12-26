@@ -1,80 +1,66 @@
-"""
-Unit tests for autoscout.vis.chart module.
-"""
+"""Tests for Bokeh scatter charts."""
 
 import polars as pl
 import pytest
-from bokeh.plotting._figure import figure as Figure
+from bokeh.models import Scatter
 
 from autoscout.vis import chart
 
 
 @pytest.fixture
-def chart_data() -> pl.DataFrame:
-    """Sample data for chart tests."""
+def chart_data():
     return pl.DataFrame(
         {
-            "x": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-            "y1": [1, 4, 9, 16, 25, 36, 49, 64, 81, 100],
-            "category": ["A", "A", "B", "B", "C", "C", "D", "D", "E", "E"],
-            "size": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+            "x": [1, 4, 7],
+            "y": [9, 1, 4],
+            "category": ["B", "A", "B"],
+            "size": [5, 10, 15],
         }
     )
 
 
-class TestScatter:
-    """Tests for chart.scatter function."""
+def test_scatter_plots_requested_coordinates(chart_data):
+    plot = chart.scatter(chart_data, x="x", y="y", title="Player profiles")
 
-    def test_scatter_returns_figure(self, chart_data):
-        """Should return a Bokeh Figure."""
-        result = chart.scatter(chart_data, x="x", y="y1")
+    (renderer,) = plot.renderers
+    assert isinstance(renderer.glyph, Scatter)
+    assert (renderer.glyph.x, renderer.glyph.y) == ("x", "y")
+    assert renderer.glyph.size == 5
+    assert renderer.glyph.marker == "circle"
+    assert {
+        name: values.tolist() for name, values in renderer.data_source.data.items()
+    } == (chart_data.to_dict(as_series=False))
+    assert plot.title.text == "Player profiles"
 
-        assert isinstance(result, Figure)
 
-    def test_scatter_basic(self, chart_data):
-        """Should create basic scatter chart."""
-        result = chart.scatter(chart_data, x="x", y="y1")
+@pytest.mark.parametrize("legend", [True, False])
+def test_scatter_maps_size_marker_and_color(chart_data, legend):
+    plot = chart.scatter(
+        chart_data,
+        x="x",
+        y="y",
+        size="size",
+        marker="square",
+        color="category",
+        palette=["red", "blue"],
+        legend=legend,
+    )
 
-        assert result is not None
+    (renderer,) = plot.renderers
+    assert renderer.glyph.size == "size"
+    assert renderer.glyph.marker == "square"
+    color = renderer.glyph.fill_color
+    assert color.field == "category"
+    assert color.transform.factors == ["B", "A"]
+    assert color.transform.palette == ["red", "blue"]
+    if legend:
+        (item,) = plot.legend[0].items
+        assert item.label.field == "category"
+        assert item.renderers == [renderer]
+    else:
+        assert not plot.legend
 
-    def test_scatter_with_size(self, chart_data):
-        """Should accept size column."""
-        result = chart.scatter(chart_data, x="x", y="y1", size="size")
 
-        assert result is not None
-
-    def test_scatter_with_color(self, chart_data):
-        """Should accept color column with palette."""
-        result = chart.scatter(
-            chart_data,
-            x="x",
-            y="y1",
-            color="category",
-            palette=["red", "blue", "green", "orange", "purple"],
-        )
-
-        assert result is not None
-
-    def test_scatter_color_requires_palette(self, chart_data):
-        """Should raise error when color specified without palette."""
-        with pytest.raises(ValueError, match="Must pass `palette` with `color`"):
-            chart.scatter(chart_data, x="x", y="y1", color="category")
-
-    def test_scatter_with_marker(self, chart_data):
-        """Should accept different marker types."""
-        result = chart.scatter(chart_data, x="x", y="y1", marker="square")
-
-        assert result is not None
-
-    def test_scatter_without_legend(self, chart_data):
-        """Should work without legend."""
-        result = chart.scatter(
-            chart_data,
-            x="x",
-            y="y1",
-            color="category",
-            palette=["red", "blue", "green", "orange", "purple"],
-            legend=False,
-        )
-
-        assert result is not None
+def test_scatter_color_requires_palette(chart_data):
+    with pytest.raises(ValueError, match="Must pass `palette` with `color`"):
+        chart.scatter(chart_data, x="x", y="y", color="category")

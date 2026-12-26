@@ -112,10 +112,14 @@ def test_own_goal_does_not_invalidate_a_real_shot(sample):
     assert blue["xg_against"].to_list() == [0.8, 0.2]
 
 
-def test_refresh(tmp_path, monkeypatch):
+def test_refresh_reuses_unchanged_assets_and_preserves_cache_on_failed_update(
+    tmp_path, monkeypatch
+):
+    first, second = panna.ASSETS
+    payloads = {first: b"first", second: b"second"}
     assets = [
-        dict(name=name, updated_at="v1", size=2, browser_download_url=name)
-        for name in panna.ASSETS
+        dict(name=name, updated_at="v1", size=len(payload), browser_download_url=name)
+        for name, payload in payloads.items()
     ]
     downloads = []
 
@@ -123,28 +127,57 @@ def test_refresh(tmp_path, monkeypatch):
         if url == panna.RELEASE:
             return io.BytesIO(json.dumps({"assets": assets}).encode())
         downloads.append(url)
-        return io.BytesIO(b"ok")
+        return io.BytesIO(payloads[url])
 
     monkeypatch.setattr(panna, "urlopen", fetch)
     panna.refresh(tmp_path)
     panna.refresh(tmp_path)
-    assert downloads == list(panna.ASSETS)
+    assert downloads == [first, second]
+
     assets[1]["updated_at"] = "v2"
+    payloads[second] = b"SECOND"
     panna.refresh(tmp_path)
-    assert downloads == [*panna.ASSETS, panna.ASSETS[1]]
-    assets[0].update(size=3, updated_at="v3")
-    with pytest.raises(ValueError, match="Incomplete"):
+    assert downloads == [first, second, second]
+    assert (tmp_path / second).read_bytes() == b"SECOND"
+
+    stamp = tmp_path / "release.json"
+    previous_stamp = stamp.read_bytes()
+    assets[0]["updated_at"] = "v2"
+    assets[1]["updated_at"] = "v3"
+    payloads.update({first: b"FIRST", second: b"short"})
+    downloads.clear()
+
+    with pytest.raises(ValueError, match=f"Incomplete Pannadata download: {second}"):
         panna.refresh(tmp_path)
-    assert (tmp_path / panna.ASSETS[0]).read_bytes() == b"ok"
+
+    assert downloads == [first, second]
+    assert (tmp_path / first).read_bytes() == b"first"
+    assert (tmp_path / second).read_bytes() == b"SECOND"
+    assert stamp.read_bytes() == previous_stamp
 
 
-def test_parquet(tmp_path, sample):
+def test_load_matches_filters_both_parquets_by_competition_and_season(tmp_path, sample):
     for name, frame in zip(panna.ASSETS, sample, strict=True):
         table = frame.rename({"mins_played": "minsPlayed"}, strict=False)
-        table.with_columns(
-            competition=pl.lit("EPL"), season=pl.lit("2026-2027")
+        pl.concat(
+            [
+                table.with_columns(
+                    competition=pl.lit("EPL"), season=pl.lit("2026-2027")
+                ),
+                table.with_columns(
+                    competition=pl.lit("La_Liga"), season=pl.lit("2026-2027")
+                ),
+                table.with_columns(
+                    competition=pl.lit("EPL"), season=pl.lit("2027-2028")
+                ),
+            ]
         ).write_parquet(tmp_path / name)
-    assert len(panna.load_matches(tmp_path, "eng1", 2027)) == 4
+
+    matches = panna.load_matches(tmp_path, "eng1", 2027)
+
+    assert matches.select("match_id", "player_id", "xg").sort(
+        "match_id", "player_id"
+    ).rows() == [("a", "p", 0.8), ("a", "q", 0.0), ("b", "p", 0.2), ("b", "q", 0.0)]
     with pytest.raises(ValueError, match="No appearances"):
         panna.load_matches(tmp_path, "eng1", 2026)
 
