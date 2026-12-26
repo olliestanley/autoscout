@@ -157,3 +157,48 @@ class TestPlotRadar:
         )
 
         assert r is not None
+
+
+def test_peers_set_ranges_and_median(radar_data, monkeypatch):
+    comparisons = []
+    draw_compare = Radar.draw_radar_compare
+
+    def capture_comparison(self, values, compare_values, **kwargs):
+        comparisons.append(compare_values)
+        return draw_compare(self, values, compare_values, **kwargs)
+
+    monkeypatch.setattr(Radar, "draw_radar_compare", capture_comparison)
+    peers = pl.DataFrame(
+        {"goals": [5, 10, 30], "assists": [4, 6, 12], "tackles": [6, 15, 20]}
+    )
+    result, _, _ = radar.plot_radar(
+        radar_data,
+        ["goals", "assists", "tackles"],
+        "Alice",
+        index_compare="median",
+        columns_display=["Goals", "Assists", "Tackles"],
+        peers=peers,
+    )
+    assert result.min_range.tolist() == pytest.approx([5.5, 4.2, 6.9])
+    assert result.max_range.tolist() == pytest.approx([28, 11.4, 19.5])
+    assert comparisons == [(10, 6, 15)]
+
+
+def test_peer_ranges_support_constant_metrics(radar_data):
+    result, _, _ = radar.plot_radar(
+        radar_data,
+        ["goals", "assists", "tackles"],
+        "Alice",
+        peers=radar_data.head(1),
+    )
+    assert (result.min_range < result.max_range).all()
+
+
+def test_peer_ranges_require_observations(radar_data):
+    with pytest.raises(ValueError, match="finite radar limits for goals"):
+        radar.plot_radar(
+            radar_data,
+            ["goals", "assists", "tackles"],
+            "Alice",
+            peers=radar_data.clear(),
+        )

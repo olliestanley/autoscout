@@ -40,8 +40,14 @@ uv run python examples/rate_players.py data/pannadata/eng1/2026/players.csv conf
 
 The scouting example compares the leading npxG-per-90 player to other outfield
 players with at least 450 minutes. It prints the closest profiles and saves
-`player_radar.png` beside the CSV. The second example prints style ratings on a
-0–100 scale relative to the eligible players in that export.
+`player_radar.png` beside the CSV. The radar compares the player with the median
+for their position, using the whole eligible pool if that position has fewer
+than two players. To use your own group, pass a Polars DataFrame with stats in
+the same units to `plot_radar(..., peers=peers, index_compare="median")`. Omit
+`index_compare` to use peer ranges without drawing a comparison.
+
+The second example prints style ratings on a 0–100 scale relative to the
+eligible players in that export.
 
 ## Team trends
 

@@ -44,7 +44,13 @@ def main() -> None:
         )
     )
 
-    _, fig, _ = plot_radar(rates, features, target)
+    position = rates[target, "position"]
+    same_role = rates.filter(pl.col("position") == position) if position else rates
+    peers = same_role if same_role.height >= 2 else rates
+    _, fig, ax = plot_radar(
+        rates, features, target, index_compare="median", peers=peers
+    )
+    ax.legend(loc="upper right")
     fig.suptitle(f"{rates[target, 'player']} · Per 90 minutes")
     output = args.csv.with_name("player_radar.png")
     fig.savefig(output, bbox_inches="tight")
