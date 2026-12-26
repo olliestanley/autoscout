@@ -4,9 +4,9 @@ import argparse
 from pathlib import Path
 
 import polars as pl
-from bokeh.io import output_file, save
-
-from autoscout.vis import chart
+from bokeh.io import save
+from bokeh.plotting import figure
+from bokeh.resources import INLINE
 
 
 def main() -> None:
@@ -22,18 +22,23 @@ def main() -> None:
     games = games.with_columns(pl.col(columns).rolling_mean(5)).with_row_index(
         "match", offset=1
     )
-    plot = chart.lines(
-        games,
-        x_columns=["match", "match"],
-        y_columns=columns,
-        colors=["#1f77b4", "#d62728"],
-        legend_labels=["xG created", "xG conceded"],
-        title=f"{args.team} · Five-match rolling xG",
-        x_axis_label="Match",
-        y_axis_label="xG per match",
+    title = f"{args.team} · Five-match rolling xG"
+    plot = figure(title=title)
+    plot.xaxis.axis_label = "Match"
+    plot.yaxis.axis_label = "xG per match"
+    matches = games["match"].to_numpy()
+    plot.line(
+        matches, games["xg_for"].to_numpy(), color="#1f77b4", legend_label="xG created"
     )
-    output_file(str(args.csv.with_name("rolling_xg.html")))
-    save(plot)
+    plot.line(
+        matches,
+        games["xg_against"].to_numpy(),
+        color="#d62728",
+        legend_label="xG conceded",
+    )
+    output = args.csv.with_name("rolling_xg.html")
+    save(plot, filename=output, title=title, resources=INLINE)
+    print(f"Saved {output}")
 
 
 if __name__ == "__main__":

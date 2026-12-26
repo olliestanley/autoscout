@@ -8,39 +8,6 @@ from sklearn.preprocessing import MinMaxScaler
 from autoscout.util import get_record
 
 
-def search(data: pl.DataFrame, criteria: dict[str, dict[str, float]]) -> pl.DataFrame:
-    """
-    Search a DataFrame for rows which match numerical `criteria`.
-
-    Example::
-
-        >>> df
-                   angles  degrees
-        circle          0      360
-        triangle        3      180
-        rectangle       4      360
-
-        >>> search(df, { "gte": { "angles": 1 },
-                         "eq": { "degrees": 360 }})
-                   angles  degrees
-        rectangle       4      360
-
-    Args:
-        data: DataFrame to search within.
-        criteria: Dict mapping operators (`gte`, `eq`, `lte`) to Dicts mapping column
-            names to comparison values.
-    """
-
-    for stat, value in criteria.get("gte", dict()).items():
-        data = data.filter(pl.col(stat).fill_nan(None) >= value)
-    for stat, value in criteria.get("eq", dict()).items():
-        data = data.filter(pl.col(stat).fill_nan(None) == value)
-    for stat, value in criteria.get("lte", dict()).items():
-        data = data.filter(pl.col(stat).fill_nan(None) <= value)
-
-    return data
-
-
 def search_similar(
     data: pl.DataFrame, columns: Sequence[str], index: str | int, num: int = 5
 ) -> pl.DataFrame:

@@ -1,74 +1,67 @@
 # autoscout
 
-Football (soccer) scouting and analytics using Pannadata’s Opta releases.
+Football scouting and analytics using Pannadata’s Opta releases.
 
-## Requirements
+## Quickstart
 
-- Python 3.12+
-- [uv](https://docs.astral.sh/uv/) (recommended) or pip
-
-## Installation
+Use Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
 
 ```shell
 git clone https://github.com/olliestanley/autoscout.git
 cd autoscout
 uv sync
+uv run python scripts/data/download_pannadata.py --competition eng1 --season 2026
 ```
 
-Or with pip:
+The command exports the completed 2025–26 Premier League season. Pass the season’s
+ending year and one of `eng1`, `spa1`, `ger1`, `ita1`, or `fra1`. The first run
+downloads two all-league Parquet files. Subsequent runs download changed assets,
+or you can pass `--offline` to reuse the cache.
+
+The export in `data/pannadata/eng1/2026/` contains three tables.
+
+| File | Rows |
+| --- | --- |
+| `player_matches.csv` | One per positive-minute appearance |
+| `players.csv` | One per player and club for the season |
+| `team_matches.csv` | One per team per match, with the opponent and both xG totals |
+
+Player positions use the most minutes in a starting role. The field is blank for
+substitute-only players. Use player and team IDs to distinguish namesakes.
+Missing or incomplete shot data leaves xG blank. A player with no shots receives
+zero. Non-penalty xG excludes penalties.
+
+## Player scouting
 
 ```shell
-pip install -e ".[dev]"
+uv run python examples/scout_players.py data/pannadata/eng1/2026/players.csv
+uv run python examples/rate_players.py data/pannadata/eng1/2026/players.csv config/rating_inputs.json
 ```
 
-## Usage
+The scouting example compares the leading npxG-per-90 player to other outfield
+players with at least 450 minutes. It prints the closest profiles and saves
+`player_radar.png` beside the CSV. The second example prints style ratings on a
+0–100 scale relative to the eligible players in that export.
 
-### Player scouting
-
-Refresh the [Opta release](https://github.com/peteowen1/pannadata/releases/tag/opta-latest) and export the 2026–27 Premier League. Use the **ending year** and one of `eng1`, `spa1`, `ger1`, `ita1`, `fra1`.
+## Team trends
 
 ```shell
-uv run python scripts/data/download_pannadata.py --competition eng1 --season 2027
+uv run python examples/plot_team_rolling_xg.py data/pannadata/eng1/2026/team_matches.csv "Manchester United"
 ```
 
-Rerun after matchdays. Pannadata schedules daily updates. The first run downloads two consolidated, all-league Parquets. Subsequent runs check each asset’s update timestamp and size. Use `--offline` to reuse the cache. The command reports the latest included match date and how many matches lack complete xG. Check these before drawing conclusions from a new round.
+Use an exact team name from the CSV. The example saves `rolling_xg.html` beside
+the CSV and leaves gaps for incomplete five-match windows.
 
-Under `data/pannadata/eng1/2027/`, `player_matches.csv` contains positive-minute appearances, `players.csv` has one row per player and club (including keepers), and `team_matches.csv` has one row per side per game. Position uses the most minutes in a starting role and is blank for substitute-only players. Use IDs to distinguish namesakes.
-
-```python
-import polars as pl
-
-from autoscout import analyse, preprocess, search, util
-from autoscout.vis import radar
-
-players = util.load_csv("data/pannadata/eng1/2027/players.csv")
-pool = search.search(players, {"gte": {"minutes": 450}}).drop_nulls("npxg")
-pool = pool.filter(pl.col("position") != "Goalkeeper")
-columns = ["npxg", "shots", "key_passes", "touches_att_pen_area", "ball_recoveries"]
-rates = preprocess.adjust_per_90(pool, columns)
-target = rates["npxg"].arg_max()  # or choose any row in the pool
-similar = search.search_similar(rates, columns, target, num=6)
-ratings = analyse.estimate_style_ratings(
-    pool, util.load_json("config/rating_inputs.json")
-)
-rdr, fig, ax = radar.plot_radar(rates, columns, target)
-```
-
-### Team trends
-
-Use an exact team name from the export. The example saves `rolling_xg.html` beside the CSV.
-
-```shell
-uv run python examples/plot_team_rolling_xg.py data/pannadata/eng1/2027/team_matches.csv "Manchester United"
-```
-
-The importer sums modelled shot xG and excludes penalties for npxG. If shot counts disagree or xG is missing, the affected totals stay blank. A player with no shots receives zero. The chart leaves gaps for incomplete five-match windows.
-
-### Validation
+## Development
 
 ```shell
 uv run pytest -m "not integration"
 uv run pytest -s tests/test_integration.py
 ```
 
-The live test refreshes the shared cache and checks the completed 2025–26 Premier League season for 380 matches, 38 matches per club, player and team totals, and at least 95% team xG coverage. It runs once on pushes to the default branch.
+The live test checks the complete 2025–26 Premier League export, including
+match counts, player and team totals, and xG coverage. CI runs it on pushes
+to the default branch.
+
+For notebook work, install the optional kernel with `uv sync --extra notebooks`.
+For a runtime-only pip installation, use `pip install -e .`.

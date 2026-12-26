@@ -2,7 +2,6 @@
 Unit tests for autoscout.preprocess module.
 """
 
-import numpy as np
 import polars as pl
 import pytest
 
@@ -60,78 +59,6 @@ class TestCombineData:
         """Should handle empty list gracefully."""
         with pytest.raises(ValueError):
             preprocess.combine_data([])
-
-
-class TestRolling:
-    """Tests for preprocess.rolling function."""
-
-    def test_rolling_mean_basic(self):
-        """Should calculate rolling mean correctly."""
-        df = pl.DataFrame({"val": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]})
-
-        result = preprocess.rolling(
-            df, ["val"], roll_length=3, min_periods=1, dropna=False
-        )
-
-        assert "val_roll_mean" in result.columns
-        # First value: just 1 -> mean = 1
-        # Second value: 1,2 -> mean = 1.5
-        # Third value: 1,2,3 -> mean = 2
-        assert result["val_roll_mean"][2] == 2.0
-
-    def test_rolling_sum(self):
-        """Should calculate rolling sum when reduction='sum'."""
-        df = pl.DataFrame({"val": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]})
-
-        result = preprocess.rolling(
-            df, ["val"], roll_length=3, min_periods=3, reduction="sum", dropna=False
-        )
-
-        assert "val_roll_sum" in result.columns
-        # Third value onwards: sum of 3 values
-        assert result["val_roll_sum"][2] == 6.0  # 1+2+3
-        assert result["val_roll_sum"][3] == 9.0  # 2+3+4
-
-    def test_rolling_multiple_columns(self):
-        """Should handle multiple columns."""
-        df = pl.DataFrame({"a": [1, 2, 3, 4, 5], "b": [5, 4, 3, 2, 1]})
-
-        result = preprocess.rolling(
-            df, ["a", "b"], roll_length=2, min_periods=1, dropna=False
-        )
-
-        assert "a_roll_mean" in result.columns
-        assert "b_roll_mean" in result.columns
-
-    def test_rolling_does_not_modify_original(self):
-        """Should not modify original DataFrame."""
-        df = pl.DataFrame({"val": [1, 2, 3, 4, 5]})
-        original_columns = list(df.columns)
-
-        preprocess.rolling(df, ["val"], roll_length=2, min_periods=1)
-
-        assert list(df.columns) == original_columns
-
-    def test_rolling_dropna_true(self):
-        """Should drop rows with NaN values when dropna=True."""
-        df = pl.DataFrame({"val": [1, 2, 3, 4, 5]})
-
-        result = preprocess.rolling(
-            df, ["val"], roll_length=3, min_periods=3, dropna=True
-        )
-
-        # First two rows would have NaN, so should be dropped (after bfill they might not)
-        assert "val_roll_mean" in result.columns
-
-    def test_rolling_preserves_other_columns(self):
-        """Should preserve columns not involved in rolling."""
-        df = pl.DataFrame({"val": [1, 2, 3, 4, 5], "other": ["a", "b", "c", "d", "e"]})
-
-        result = preprocess.rolling(
-            df, ["val"], roll_length=2, min_periods=1, dropna=False
-        )
-
-        assert "other" in result.columns
 
 
 class TestClampByPercentiles:
@@ -232,61 +159,6 @@ class TestAdjustPer90:
         result = preprocess.adjust_per_90(df, ["goals"])
 
         assert result["minutes"][0] == 180
-
-
-class TestAdjustPossessionDef:
-    """Tests for preprocess.adjust_possession_def function."""
-
-    def test_adjust_possession_def_50_percent(self):
-        """With 50% possession, values should be unchanged."""
-        targets = np.array([[10, 20], [30, 40]])
-        possessions = np.array([50, 50])
-
-        result = preprocess.adjust_possession_def(targets, possessions)
-
-        np.testing.assert_array_almost_equal(result, targets)
-
-    def test_adjust_possession_def_high_possession_increases(self):
-        """With high possession, defensive stats should increase."""
-        targets = np.array([[10]])
-        possessions = np.array([70])
-
-        result = preprocess.adjust_possession_def(targets, possessions)
-
-        assert result[0, 0] > 10
-
-    def test_adjust_possession_def_low_possession_decreases(self):
-        """With low possession, defensive stats should decrease."""
-        targets = np.array([[10]])
-        possessions = np.array([30])
-
-        result = preprocess.adjust_possession_def(targets, possessions)
-
-        assert result[0, 0] < 10
-
-
-class TestAdjustPossession:
-    """Tests for preprocess.adjust_possession function."""
-
-    def test_adjust_possession_basic(self, sample_match_data, sample_team_match_data):
-        """Should create possession-adjusted columns."""
-        result = preprocess.adjust_possession(
-            sample_match_data, sample_team_match_data, ["goals", "assists"]
-        )
-
-        assert "padj_goals" in result.columns
-        assert "padj_assists" in result.columns
-
-    def test_adjust_possession_preserves_original_columns(
-        self, sample_match_data, sample_team_match_data
-    ):
-        """Should preserve original columns."""
-        result = preprocess.adjust_possession(
-            sample_match_data, sample_team_match_data, ["goals"]
-        )
-
-        assert "goals" in result.columns
-        assert "padj_goals" in result.columns
 
 
 class TestFilterCategories:

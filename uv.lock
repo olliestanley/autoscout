@@ -35,22 +35,12 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-dev = [
+notebooks = [
     { name = "ipykernel" },
-    { name = "ipython" },
-    { name = "jupyter-client" },
-    { name = "jupyter-core" },
-    { name = "mypy" },
-    { name = "pytest" },
-    { name = "ruff" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "ipykernel" },
-    { name = "ipython" },
-    { name = "jupyter-client" },
-    { name = "jupyter-core" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -59,28 +49,18 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bokeh", specifier = ">=3.6.0" },
-    { name = "ipykernel", marker = "extra == 'dev'", specifier = ">=6.29.0" },
-    { name = "ipython", marker = "extra == 'dev'", specifier = ">=8.30.0" },
-    { name = "jupyter-client", marker = "extra == 'dev'", specifier = ">=8.6.0" },
-    { name = "jupyter-core", marker = "extra == 'dev'", specifier = ">=5.7.0" },
+    { name = "ipykernel", marker = "extra == 'notebooks'", specifier = ">=6.29.0" },
     { name = "matplotlib", specifier = ">=3.9.0" },
     { name = "mplsoccer", specifier = ">=1.4.0" },
-    { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.14.0" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "polars", specifier = ">=1.24.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3.0" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
     { name = "scikit-learn", specifier = ">=1.6.0" },
     { name = "scipy", specifier = ">=1.14.0" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["notebooks"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "ipykernel", specifier = ">=6.29.0" },
-    { name = "ipython", specifier = ">=8.30.0" },
-    { name = "jupyter-client", specifier = ">=8.6.0" },
-    { name = "jupyter-core", specifier = ">=5.7.0" },
     { name = "mypy", specifier = ">=1.14.0" },
     { name = "pytest", specifier = ">=8.3.0" },
     { name = "ruff", specifier = ">=0.8.0" },

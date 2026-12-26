@@ -1,98 +1,11 @@
 from collections.abc import Sequence
-from typing import Any
 
 import matplotlib as mpl
 import polars as pl
 from mplsoccer import Radar
 
-from autoscout import preprocess
 from autoscout.util import get_record
 from autoscout.vis import constant
-
-
-def estimate_limits_by_position(
-    data: pl.DataFrame, column: str, position: str, alpha: float = 0.1
-) -> tuple[float, float]:
-    """
-    Estimate good outer limits on a radar chart for the given `column` by considering
-    percentiles of players in the relevant `position`. For example, it is normal to set
-    radar limits as the 10th and 90th percentile of the statistic for players in the
-    same position as the subject of the radar.
-
-    Args:
-        data: Data for all players to consider.
-        column: Column to consider percentiles for.
-        position: Position to consider players in when calculating percentiles.
-        alpha: Determines percentiles to consider. `alpha` of 0.1 results in 10th and
-            90th percentiles.
-
-    Returns:
-        Tuple of percentiles, `alpha` and `1 - alpha`.
-    """
-
-    values = data.filter(pl.col("position").str.starts_with(position))[column]
-    values = values.fill_nan(None)
-    lower = values.quantile(alpha, interpolation="linear")
-    upper = values.quantile(1 - alpha, interpolation="linear")
-    return (
-        lower if lower is not None else float("nan"),
-        upper if upper is not None else float("nan"),
-    )
-
-
-def plot_radar_from_config(
-    data: pl.DataFrame,
-    config: dict[str, Any],
-    index: str | int,
-    index_compare: str | int | None = None,
-    **kwargs,
-) -> tuple[Radar, mpl.figure.Figure, mpl.axes.Axes]:
-    """
-    Plot a radar chart in `matplotlib` for a single row (team or player) in `data`,
-    using specified `columns`. Radar limits are set by 5th and 95th percentile of the
-    `columns` over the whole DataFrame.
-
-    Args:
-        data: Full DataFrame.
-        config: Dict specifying the configuration for the radar chart.
-        index: Index of the row to plot data for. Can be integer index, or name of
-            player or team.
-        index_compare: Index of the second row to plot data for. Follows the same
-            behaviour as `index`, but can be `None` for a non-comparison radar.
-            Specify "average" to automatically compare against dataset average.
-        **kwargs: Passed to `mplsoccer.Radar.__init__()`.
-
-    Returns:
-        Tuple of Radar, PyPlot Figure, and PyPlot Axes.
-    """
-
-    columns, display, lib, mins, maxes, normalize = [], [], [], [], [], []
-
-    for stat, stat_config in config["columns"].items():
-        columns.append(stat)
-        display.append(stat_config["display"])
-        mins.append(stat_config["low"])
-        maxes.append(stat_config["high"])
-
-        if stat_config["lower_is_better"]:
-            lib.append(stat)
-        if stat_config["normalize"]:
-            normalize.append(stat)
-
-    if normalize:
-        data = preprocess.adjust_per_90(data, normalize)
-
-    return plot_radar(
-        data,
-        columns,
-        index,
-        index_compare=index_compare,
-        columns_display=display,
-        lower_is_better=lib,
-        min_values=mins,
-        max_values=maxes,
-        **kwargs,
-    )
 
 
 def plot_radar(
