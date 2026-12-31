@@ -121,6 +121,42 @@ The cache and exports are refreshed in place. Preserve a copy for reproducible
 experiments. Full-match totals, raw qualifiers, shot outcome codes and provider
 predictions can leak information into pre-shot models.
 
+## Event geometry
+
+Use `autoscout.events.geometry` with eager or lazy Polars frames. Coordinates
+are percentages of pitch length and width, with the acting team attacking
+towards (100, 50). Distances are metres and angles are radians. The default
+pitch is 105 × 68 m with a 7.32 m goal. Override dimensions with
+`pitch=geometry.Pitch(length=100, width=64)` when ground dimensions are known.
+
+```python
+import polars as pl
+from autoscout.events import geometry
+
+stream = pl.scan_parquet("data/pannadata/eng1/2026/events.parquet")
+shots = stream.filter(pl.col("event_type") == "shot").with_columns(
+    distance=geometry.distance_to_goal(),
+    angle=geometry.goal_angle(),
+)
+passes = stream.filter(pl.col("event_type") == "pass").with_columns(
+    length=geometry.action_length(),
+    direction=geometry.action_angle(),
+    progression=geometry.progression(),
+    box_entry=geometry.enters_penalty_area(),
+)
+```
+
+`goal_angle` measures the opening between the posts. `action_angle` measures
+direction from +x towards +y. The angle at a post and the direction of a
+stationary action are undefined (null). Progression is the reduction in
+distance to goal. Penalty area lines count as inside. Missing coordinates
+propagate to nulls. Coordinates are never clipped.
+
+Location functions accept column names or Polars expressions, e.g.
+`geometry.in_penalty_area("end_x", "end_y")`. Use `geometry.rotate()` to
+switch perspectives by 180 degrees, and `geometry.to_metres()` to scale
+coordinates from the (0, 0) corner. Both return a pair of expressions.
+
 ## Player scouting
 
 The [example scripts](https://github.com/olliestanley/autoscout/tree/master/examples)
