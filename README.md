@@ -46,6 +46,18 @@ teams = team_matches(matches)
 
 ## Match events
 
+Providers implement `events.EventProvider.load_events(cache, competition, season)`
+and return the ordered Polars schema `autoscout.data.schema.EVENTS`. Pass a
+module or instance with that method to `events.load(..., provider=..., cache=...)`.
+Pannadata is the default. Use `EVENT_KEY` within one provider. **Since 0.2.0,
+event IDs are opaque strings** to support non-numeric identifiers. Re-export
+older event files before combining seasons or cast their IDs to strings.
+
+The canonical attacking goal is at (100, 50) for the acting team. Adapters
+must orient locations accordingly and leave unavailable attributes null.
+`outcome` describes success for that event type. Use `is_goal` for goals.
+The nullable `type_id` and `qualifier_json` fields are provider metadata.
+
 Add `--events` to download the league's full event history (about 300 MB for
 the Premier League) and export just the requested season. The usual three
 tables are unchanged. Use `--offline --events` to reuse the local files.

@@ -5,6 +5,7 @@ import pytest
 
 from autoscout import events
 from autoscout.data import pannadata
+from autoscout.data.schema import EVENTS
 
 
 @pytest.fixture
@@ -63,13 +64,14 @@ def cache(tmp_path):
 
 def test_load_preserves_clock_ties_and_enriches_only_the_matching_event(cache):
     stream = events.load("eng1", 2026, cache=cache)
+    assert stream.schema == EVENTS
     assert stream.select(
         "event_index", "event_id", "event_type", "provider_xg"
     ).rows() == [
-        (0, 20, "team_setup", None),
-        (1, 5, "unknown", None),
-        (2, 14, "pass", None),
-        (3, 11, "shot", 0.3),
+        (0, "20", "team_setup", None),
+        (1, "5", "unknown", None),
+        (2, "14", "pass", None),
+        (3, "11", "shot", 0.3),
     ]
     assert stream.select("is_cross", "end_x", "end_y").rows()[2:] == [
         (True, 0, 50),
@@ -93,7 +95,6 @@ def test_audit_distinguishes_missing_matches_from_teams_with_no_attempts():
             "event_type": ["shot", "pass"],
             "is_own_goal": [True, None],
             "is_goal": [True, None],
-            "type_id": [16, 1],
         }
     )
     appearances = pl.DataFrame(
@@ -107,3 +108,30 @@ def test_audit_distinguishes_missing_matches_from_teams_with_no_attempts():
     assert events.audit(stream, appearances).select(
         "match_id", "event_shots", "consistent"
     ).rows() == [("m", 0, True), ("m", 0, True), ("missing", None, False)]
+
+
+def test_load_and_audit_use_canonical_goal_flag_without_provider_codes(tmp_path):
+    class Provider:
+        def load_events(self, cache, competition, season):
+            return pl.DataFrame(
+                [
+                    dict(
+                        competition=competition,
+                        season=season,
+                        match_id="m",
+                        team_id="t",
+                        event_id="goal-a",
+                        event_index=0,
+                        event_type="shot",
+                        is_goal=True,
+                        is_own_goal=False,
+                    )
+                ],
+                schema=EVENTS,
+            )
+
+    stream = events.load("eng1", 2026, cache=tmp_path, provider=Provider())
+    appearances = pl.DataFrame(
+        {"match_id": ["m"], "team_id": ["t"], "shots": [1], "goals": [1]}
+    )
+    assert events.audit(stream, appearances)["consistent"].item()

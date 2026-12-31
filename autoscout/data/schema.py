@@ -73,3 +73,46 @@ TEAM_MATCHES = pl.Schema(
         "pass_share_pct": pl.Float64,
     }
 )
+
+# One row per event. IDs are opaque and scoped to the provider. Event dates
+# are typed for Parquet, unlike the ISO dates in the appearance CSVs.
+EVENT_KEY = ["match_id", "event_id"]
+EVENTS = pl.Schema(
+    {
+        "competition": pl.String,
+        "season": pl.Int32,
+        "date": pl.Date,
+        "match_id": pl.String,
+        "event_id": pl.String,
+        "event_index": pl.UInt32,
+        "period": pl.Int16,
+        "minute": pl.Int16,
+        "second": pl.Int16,
+        "team_id": pl.String,
+        "player_id": pl.String,
+        "player_name": pl.String,
+        "event_type": pl.String,
+        "outcome": pl.Boolean,
+        "x": pl.Float64,
+        "y": pl.Float64,
+        "end_x": pl.Float64,
+        "end_y": pl.Float64,
+        "is_cross": pl.Boolean,
+        "is_through_ball": pl.Boolean,
+        "is_throw_in": pl.Boolean,
+        "is_goal_kick": pl.Boolean,
+        "body_part": pl.String,
+        "situation": pl.String,
+        "big_chance": pl.Boolean,
+        "is_goal": pl.Boolean,
+        "is_own_goal": pl.Boolean,
+        "is_blocked": pl.Boolean,
+        "provider_xg": pl.Float64,
+        "provider_xgot": pl.Float64,
+        "goalmouth_y": pl.Float64,
+        "goalmouth_z": pl.Float64,
+        # Nullable provider metadata. Generic consumers must not interpret it.
+        "type_id": pl.Int32,
+        "qualifier_json": pl.String,
+    }
+)

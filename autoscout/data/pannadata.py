@@ -2,6 +2,7 @@
 
 import json
 import re
+import warnings
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -9,7 +10,15 @@ from urllib.request import urlopen
 
 import polars as pl
 
-from .schema import ADDITIVE_STATS, PLAYER_MATCH_KEY, PLAYER_MATCHES, TEAM_MATCH_KEY
+from . import opta
+from .schema import (
+    ADDITIVE_STATS,
+    EVENT_KEY,
+    EVENTS,
+    PLAYER_MATCH_KEY,
+    PLAYER_MATCHES,
+    TEAM_MATCH_KEY,
+)
 
 RELEASE = "https://api.github.com/repos/peteowen1/pannadata/releases/tags/opta-latest"
 ASSETS = ("opta_player_stats.parquet", "opta_shot_events.parquet")
@@ -164,3 +173,118 @@ def load_matches(cache: Path, competition: str, season: int) -> pl.DataFrame:
         [*PLAYER_MATCH_KEY, "situation", "xg", "is_own_goal"],
     )
     return player_matches(stats, shots)
+
+
+SHOT_FIELDS = [
+    "body_part",
+    "situation",
+    "big_chance",
+    "is_goal",
+    "is_own_goal",
+    "is_blocked",
+    "xg",
+    "xgot",
+    "goalmouth_y",
+    "goalmouth_z",
+]
+
+
+def _enrich(stream: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
+    # Use the full feed's locations and order. The shot file can contain
+    # corrections that have no event in the full feed.
+    attempts = stream.filter(pl.col("event_type") == "shot").select(
+        *EVENT_KEY, "team_id", "player_id", "type_id"
+    )
+    details = shots.with_columns(
+        pl.col("player_id", "team_id").replace("", None)
+    ).rename({"xg": "provider_xg", "xgot": "provider_xgot"})
+    paired = attempts.join(details, on=EVENT_KEY, how="inner", validate="1:1")
+    if paired.filter(
+        pl.any_horizontal(
+            pl.col(name).ne_missing(pl.col(f"{name}_right"))
+            for name in ("team_id", "player_id", "type_id")
+        )
+    ).height:
+        raise ValueError("Conflicting shot identities in Pannadata feeds")
+    if paired.height != shots.height or paired.height != attempts.height:
+        warnings.warn(
+            f"Unmatched shots: {shots.height - paired.height} only in shot file, "
+            f"{attempts.height - paired.height} only in event stream",
+            stacklevel=2,
+        )
+    enriched = paired.select(
+        *EVENT_KEY, *[c for c in details.columns if c not in attempts.columns]
+    )
+    return stream.join(
+        enriched, on=EVENT_KEY, how="left", validate="1:1", maintain_order="left"
+    )
+
+
+def load_events(cache: Path, competition: str, season: int) -> pl.DataFrame:
+    """Load cached events in match order. Season is the ending year."""
+    league = LEAGUES[competition]
+    label = f"{season - 1}-{season}"
+    raw = read_season(
+        cache / event_asset(competition),
+        league,
+        label,
+        [
+            *EVENT_KEY,
+            "type_id",
+            "team_id",
+            "player_id",
+            "player_name",
+            "period_id",
+            "minute",
+            "second",
+            "x",
+            "y",
+            "end_x",
+            "end_y",
+            "outcome",
+            "qualifier_json",
+        ],
+    )
+    if raw.is_empty():
+        raise ValueError(f"No events for {league} {label}")
+    stream = opta.normalize(raw)
+    if stream.select(pl.any_horizontal(pl.col(EVENT_KEY).is_null()).any()).item():
+        raise ValueError("Missing match or event ID")
+
+    stats, shot_file = ASSETS
+    dates = (
+        read_season(cache / stats, league, label, ["match_id", "match_date"])
+        .select(
+            "match_id",
+            date=pl.col("match_date").cast(pl.String).str.slice(0, 10).str.to_date(),
+        )
+        .unique()
+    )
+    shots = read_season(
+        cache / shot_file,
+        league,
+        label,
+        [*EVENT_KEY, "team_id", "player_id", "type_id", *SHOT_FIELDS],
+    )
+    stream = _enrich(stream, shots).join(
+        dates, on="match_id", how="left", validate="m:1", maintain_order="left"
+    )
+    if stream["date"].null_count():
+        warnings.warn("Events missing match dates in player stats", stacklevel=2)
+    # Period 16 is pre-match. First-half added time can overlap the
+    # second-half clock. Preserve provider row order for same-second ties.
+    return (
+        stream.with_columns(competition=pl.lit(competition), season=pl.lit(season))
+        .sort(
+            "date",
+            "match_id",
+            pl.col("period").replace(16, 0),
+            "minute",
+            "second",
+            maintain_order=True,
+        )
+        .with_columns(
+            event_index=pl.int_range(pl.len(), dtype=pl.UInt32).over("match_id")
+        )
+        .select(pl.col(name).cast(dtype) for name, dtype in EVENTS.items())
+    )
