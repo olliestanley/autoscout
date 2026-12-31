@@ -72,6 +72,26 @@ column exists in your table before selecting it. Position eligibility is
 a reporting recommendation. Pool additive totals before normalising.
 Recompute `passes_pct` from summed completions and attempts.
 
+## Peer percentiles
+
+```python
+from autoscout.percentiles import percentiles
+from autoscout.preprocess import adjust_per_90
+
+rates = adjust_per_90(players, ["shots", "npxg"])
+ranked = percentiles(rates, ["shots", "npxg"], by="position",
+                     min_minutes=450, include_counts=True)
+```
+
+This appends `shots_percentile`, `shots_peers` and corresponding npxG columns.
+Use `by="position_group"` on profiles with scouting groups. The minutes cutoff
+applies only to peers. Each row excludes itself by default. Pass a separate
+`reference` table to score against a fixed distribution, optionally with
+`exclude_by=["team_id", "player_id"]` to remove overlapping records. Use
+comparable units in both tables. Percentiles count lower values plus half
+of ties on a 0–100 scale. Missing and non-finite values are omitted per stat.
+An empty pool or missing target gives a null percentile.
+
 ## Dataset provenance
 
 Each download writes `manifest.json` beside the tables. It records the installed
