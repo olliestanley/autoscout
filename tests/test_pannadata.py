@@ -287,3 +287,12 @@ def test_missing_extended_counts_remain_unknown(sample):
     second = panna.player_matches(stats.tail(3).with_columns(carries=pl.lit(5)), shots)
     assert first["carries"].null_count() == 2
     assert season_players(pl.concat([first, second]))["carries"].null_count() == 2
+
+
+def test_event_season_totals_require_complete_appearances(sample):
+    matches = panna.player_matches(*sample)
+    stats = matches.select(*schema.PLAYER_MATCH_KEY, sca=pl.lit(2.0))
+    assert season_players(matches, event_stats=stats)["sca"].to_list() == [4, 4]
+    partial = season_players(matches, event_stats=stats.slice(1))
+    assert partial["sca"].null_count() == 1
+    assert partial["sca"].sum() == 4

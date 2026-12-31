@@ -218,6 +218,43 @@ assisted = links.filter(pl.col("link_type") == "shot_assist").join(
   flag pass setups, restarts and paired duels. Canonical events alone
   support receptions, continuations, creation estimates and tackle pairing.
 
+## Derived event totals
+
+```python
+from autoscout.stats import stat_names
+
+derived = events.player_stats(context)
+profiles = season_players(matches, event_stats=derived)
+print(profiles.select("player", "team", "progressive_passes", "xag", "sca"))
+print(stat_names(source="event", category="possession"))
+```
+
+Use the full season with `context = opta.with_link_context(stream)`.
+`events.player_stats` returns one row per observed match, team and player.
+The 50 additional fields are additive, including distances in metres.
+`season_players` can also take just the three keys and selected event
+columns. Missing player-match rows or null measurements invalidate the
+affected season totals. Audit first. Partial streams can still undercount.
+
+- Event pass counts include throws and crosses. Offside passes are separate.
+  Length bands are 5 to under 15 yards, 15 through 30, and over 30.
+  Switches travel at least 40 yards laterally. Completed passes contribute
+  total distance and positive downfield distance.
+- Entries require a completed live pass crossing the final-third or box
+  boundary. Progressive passes enter the box or begin at least 40% upfield
+  and gain 10 yards towards goal. Restarts depend on provider flags.
+- Inferred carries cover 1–60 yards within 10 seconds from a reception
+  location or successful control to the next action. These estimates have
+  different definitions from provider carry counts.
+- xAG sums provider xG on linked assisted shots. Without an `is_assisted`
+  column, xAG and assisted shot counts are null. Unlinked attempts contribute
+  nothing. SCA and GCA count creation links by action type before shots and
+  goals. Own goals are excluded. Non-penalty shot distance is a sum, so
+  divide by non-penalty shots for an average.
+- Use `stat_names(source="player")` for the regular CSVs and
+  `stat_names(source="event")` for event-derived columns. These additional
+  aggregates are opt-in and leave standard exports unchanged.
+
 ## Event geometry
 
 Use `autoscout.events.geometry` with eager or lazy Polars frames. Coordinates

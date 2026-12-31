@@ -2,16 +2,35 @@
 
 import polars as pl
 
-from .schema import ADDITIVE_STATS, PLAYER_SEASON_KEY, TEAM_MATCH_KEY
+from autoscout.stats import EVENT_STATS
+
+from .schema import ADDITIVE_STATS, PLAYER_MATCH_KEY, PLAYER_SEASON_KEY, TEAM_MATCH_KEY
 
 
-def season_players(matches: pl.DataFrame) -> pl.DataFrame:
-    """One row per player and club, within one competition-season."""
+def season_players(
+    matches: pl.DataFrame, *, event_stats: pl.DataFrame | None = None
+) -> pl.DataFrame:
+    """One row per player and club, optionally with additive event totals.
+
+    Pass the output of events.player_stats or a subset with PLAYER_MATCH_KEY.
+    A missing appearance or null metric invalidates its season total.
+    """
+    extra = []
+    if event_stats is not None:
+        extra = [name for name in EVENT_STATS if name in event_stats.columns]
+        if not extra:
+            raise ValueError("Expected registered event statistics")
+        matches = matches.join(
+            event_stats.select(*PLAYER_MATCH_KEY, *extra),
+            on=PLAYER_MATCH_KEY,
+            how="left",
+            validate="1:1",
+            maintain_order="left",
+        )
+    stats = pl.col([*ADDITIVE_STATS, *extra])
     keys = PLAYER_SEASON_KEY
     results = matches.group_by(keys).agg(
-        pl.when(pl.col(ADDITIVE_STATS).count() == pl.len()).then(
-            pl.col(ADDITIVE_STATS).sum()
-        ),
+        pl.when(stats.count() == pl.len()).then(stats.sum()),
         pl.col("player", "team").drop_nulls().last(),
         games=pl.len(),
         **{

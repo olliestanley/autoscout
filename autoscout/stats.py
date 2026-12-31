@@ -377,12 +377,93 @@ PLAYER_STATS = MappingProxyType(
 )
 
 
-STATS = PLAYER_STATS
+CREATION_TYPES = ("live_pass", "dead_pass", "take_on", "shot", "foul", "defensive")
+_EVENT_GROUPS = {
+    "passing": [
+        "event_passes",
+        "event_passes_completed",
+        "live_passes",
+        "dead_passes",
+        "pass_distance",
+        "forward_pass_distance",
+        "progressive_passes",
+        "passes_into_final_third",
+        "passes_into_box",
+        "crosses_into_box",
+        "switches",
+        "throw_ins",
+        "offside_passes",
+        *(
+            f"{band}_passes{suffix}"
+            for band in ("short", "medium", "long")
+            for suffix in ("", "_completed")
+        ),
+    ],
+    "possession": [
+        "passes_received",
+        "progressive_passes_received",
+        "inferred_carries",
+        "carry_distance",
+        "forward_carry_distance",
+        "carries_into_final_third",
+        "carries_into_box",
+        "take_ons_tackled",
+    ],
+    "defending": [
+        "tackles_defensive_third",
+        "tackles_middle_third",
+        "tackles_attacking_third",
+        "dribblers_tackled",
+    ],
+    "shooting": ["non_penalty_shots", "non_penalty_shot_distance", "xgot"],
+    "creation": [
+        "assisted_shots",
+        "xag",
+        "sca",
+        "gca",
+        *(f"{tag}_{action}" for tag in ("sca", "gca") for action in CREATION_TYPES),
+    ],
+}
+
+
+def _event_stat(name: str, category: str) -> Stat:
+    labels = {
+        "xag": "Expected assisted goals (xAG)",
+        "xgot": "Expected goals on target (xGOT)",
+        "sca": "Shot-creating actions",
+        "gca": "Goal-creating actions",
+    }
+    label = labels.get(name, _label(name))
+    if name.startswith(("sca_", "gca_")):
+        label = f"{name[:3].upper()} · {_label(name[4:])}"
+    return Stat(
+        name,
+        label,
+        category,
+        unit="m"
+        if name.endswith("_distance")
+        else "goals"
+        if name in {"xgot", "xag"}
+        else "count",
+        estimated=category in {"creation", "possession"}
+        or name in {"progressive_passes", "dribblers_tackled"},
+    )
+
+
+EVENT_STATS = MappingProxyType(
+    {
+        name: _event_stat(name, category)
+        for category, names in _EVENT_GROUPS.items()
+        for name in names
+    }
+)
+STATS = MappingProxyType({**PLAYER_STATS, **EVENT_STATS})
 
 
 def stat_names(
     *,
     category: str | None = None,
+    source: Literal["player", "event"] | None = None,
     position: str | None = None,
     per_90: bool | None = None,
 ) -> list[str]:
@@ -391,9 +472,12 @@ def stat_names(
         raise ValueError(f"Unknown position: {position}")
     if category is not None and category not in _GROUPS:
         raise ValueError(f"Unknown category: {category}")
+    sources = {"player": PLAYER_STATS, "event": EVENT_STATS, None: STATS}
+    if source not in sources:
+        raise ValueError(f"Unknown source: {source}")
     return [
         s.name
-        for s in STATS.values()
+        for s in sources[source].values()
         if (category is None or s.category == category)
         and (position is None or position in s.positions)
         and (per_90 is None or s.per_90 == per_90)
