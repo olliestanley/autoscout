@@ -8,6 +8,8 @@ the team's total without discarding known individual xG.
 
 import polars as pl
 
+SCHEMA_VERSION = 1
+
 TEAM_MATCH_KEY = ["match_id", "team_id"]
 PLAYER_MATCH_KEY = [*TEAM_MATCH_KEY, "player_id"]
 PLAYER_SEASON_KEY = ["team_id", "player_id"]

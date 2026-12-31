@@ -6,6 +6,7 @@ from pathlib import Path
 from autoscout import events
 from autoscout.data import pannadata as panna
 from autoscout.data import season_players, team_matches
+from autoscout.data.provenance import export
 
 
 def main() -> None:
@@ -25,28 +26,34 @@ def main() -> None:
     args = cli.parse_args()
     root = Path("data/pannadata")
     cache = root / "cache"
+    events_for = args.competition if args.events else None
     if not args.offline:
-        panna.refresh(cache, events_for=args.competition if args.events else None)
+        panna.refresh(cache, events_for=events_for)
     games = panna.load_matches(cache, args.competition, args.season)
-    players = season_players(games)
-    teams = team_matches(games)
     output = root / args.competition / str(args.season)
-    output.mkdir(parents=True, exist_ok=True)
-    for name, table in [
-        ("player_matches", games),
-        ("players", players),
-        ("team_matches", teams),
-    ]:
-        table.write_csv(output / f"{name}.csv")
+    teams = team_matches(games)
+    tables = {
+        "player_matches.csv": games,
+        "players.csv": season_players(games),
+        "team_matches.csv": teams,
+    }
     if args.events:
         stream = events.load(args.competition, args.season, cache=cache)
-        stream.write_parquet(output / "events.parquet")
         report = events.audit(stream, games)
-        report.write_csv(output / "event_coverage.csv")
+        tables["events.parquet"] = stream
+        tables["event_coverage.csv"] = report
         print(
             f"{stream.height:,} events from {stream['match_id'].n_unique()} matches, "
             f"{(~report['consistent']).sum()} team-match discrepancies"
         )
+    export(
+        output,
+        tables,
+        provider="pannadata",
+        competition=args.competition,
+        season=args.season,
+        sources=panna.source_versions(cache, events_for=events_for),
+    )
     missing = teams.filter(teams["xg_for"].is_null())["match_id"].n_unique()
     print(
         f"{output}: {games['match_id'].n_unique()} matches through {games['date'].max()!s}, {missing} matches with incomplete xG"

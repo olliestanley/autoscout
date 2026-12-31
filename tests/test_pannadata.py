@@ -200,3 +200,42 @@ def test_unmatched_shooter(sample):
     assert teams["xg_for"].null_count() == 1
     assert teams["xg_against"].null_count() == 1
     assert matches["xg"].null_count() == 0
+
+
+def test_offline_export_fingerprints_only_inputs_and_outputs_used(
+    sample, tmp_path, monkeypatch
+):
+    import hashlib
+    import sys
+
+    from autoscout import cli
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        sys, "argv", ["autoscout", "download", "--season", "2027", "--offline"]
+    )
+    cache = tmp_path / "data/pannadata/cache"
+    cache.mkdir(parents=True)
+    for name, frame in zip(panna.ASSETS, sample, strict=True):
+        frame.with_columns(
+            competition=pl.lit("EPL"), season=pl.lit("2026-2027")
+        ).write_parquet(cache / name)
+    (cache / "release.json").write_text(
+        json.dumps({panna.ASSETS[0]: "v1", "events_EPL.parquet": "other"})
+    )
+    cli.main()
+    output = cache.parent / "eng1/2027"
+    manifest = json.loads((output / "manifest.json").read_text())
+    assert manifest["sources"].keys() == set(panna.ASSETS)
+    assert manifest["sources"][panna.ASSETS[0]]["revision"] == "v1"
+    assert manifest["sources"][panna.ASSETS[1]]["revision"] is None
+    assert manifest["outputs"]["players.csv"]["rows"] == 2
+    for directory, files in [
+        (cache, manifest["sources"]),
+        (output, manifest["outputs"]),
+    ]:
+        for name, meta in files.items():
+            assert (
+                meta["sha256"]
+                == hashlib.sha256((directory / name).read_bytes()).hexdigest()
+            )

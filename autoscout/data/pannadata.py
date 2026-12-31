@@ -55,6 +55,19 @@ def event_asset(competition: str) -> str:
     return f"events_{LEAGUES[competition]}.parquet"
 
 
+def assets_for(events_for: str | None = None) -> tuple[str, ...]:
+    return ASSETS if events_for is None else (*ASSETS, event_asset(events_for))
+
+
+def source_versions(
+    cache: Path, *, events_for: str | None = None
+) -> dict[Path, str | None]:
+    """Return the cached GitHub asset timestamps for just the requested files."""
+    stamp = cache / "release.json"
+    versions = json.loads(stamp.read_text()) if stamp.exists() else {}
+    return {cache / name: versions.get(name) for name in assets_for(events_for)}
+
+
 def refresh(cache: Path, *, events_for: str | None = None) -> None:
     """Refresh changed assets only. Stage all downloads before replacing files."""
     cache.mkdir(parents=True, exist_ok=True)
@@ -62,7 +75,7 @@ def refresh(cache: Path, *, events_for: str | None = None) -> None:
     previous = json.loads(stamp.read_text()) if stamp.exists() else {}
     with urlopen(RELEASE, timeout=30) as response:
         assets = {a["name"]: a for a in json.load(response)["assets"]}
-    requested = ASSETS if events_for is None else (*ASSETS, event_asset(events_for))
+    requested = assets_for(events_for)
     versions = {name: assets[name]["updated_at"] for name in requested}
     with TemporaryDirectory(dir=cache) as tmp:
         for name in requested:

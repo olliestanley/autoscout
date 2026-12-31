@@ -44,6 +44,19 @@ players = season_players(matches)
 teams = team_matches(matches)
 ```
 
+## Dataset provenance
+
+Each download writes `manifest.json` beside the tables. It records the installed
+AutoScout version, schema version, UTC export time, provider, competition and
+season. Each source has a SHA-256 checksum, byte count and GitHub asset update
+time (`revision`, null if unknown). Each output has a checksum, size and row
+count. Offline exports hash the local files without contacting GitHub.
+
+Treat the manifest's `outputs` as the list of files in that export. A later
+download without `--events` leaves any older event files on disk but excludes
+them from the new manifest. Archive the manifest and its listed files together
+to reproduce an experiment. A checksum alone cannot recover a previous release.
+
 ## Match events
 
 Providers implement `events.EventProvider.load_events(cache, competition, season)`
