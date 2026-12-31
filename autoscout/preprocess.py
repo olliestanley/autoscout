@@ -2,45 +2,17 @@
 Load and preprocess player and team data from tabular (CSV) format.
 """
 
-import itertools
 from collections.abc import Sequence
 
 import polars as pl
-
-
-def combine_data(
-    dataframes: Sequence[pl.DataFrame],
-    retain_nans: bool = False,
-) -> pl.DataFrame:
-    """
-    Stack rows from tabular datasets, for example to form a single DataFrame of
-    datapoints from multiple competitions, or different seasons of one competition.
-
-    Args:
-        dataframes: Sequence of individual datasets.
-        retain_nans: Include columns which are not present in all individual datasets
-            in the final output data.
-
-    Return:
-        Combined data.
-    """
-
-    if not dataframes:
-        raise ValueError("Expected at least one DataFrame")
-    if retain_nans:
-        return pl.concat(dataframes, how="diagonal_relaxed")
-
-    shared = set.intersection(*(set(frame.columns) for frame in dataframes))
-    columns = [column for column in dataframes[0].columns if column in shared]
-    return pl.concat(
-        [frame.select(columns) for frame in dataframes], how="vertical_relaxed"
-    )
 
 
 def clamp_by_percentiles(
     data: pl.DataFrame,
     columns: Sequence[str],
     alpha: float = 0.05,
+    *,
+    reference: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """
     Clamp values in `columns` within `data` to within percentiles `alpha` and
@@ -50,18 +22,27 @@ def clamp_by_percentiles(
         data: DataFrame to clamp values within.
         columns: Columns to apply clamping to.
         alpha: Percentile to clamp at.
+        reference: Optional population for fitting the bounds.
 
     Returns:
         DataFrame with selected columns clamped.
     """
 
-    values = pl.col(columns).cast(pl.Float64).fill_nan(None)
-    return data.with_columns(
-        values.clip(
-            values.quantile(alpha, interpolation="linear"),
-            values.quantile(1 - alpha, interpolation="linear"),
-        )
-    )
+    if not 0 <= alpha <= 0.5:
+        raise ValueError("alpha must be between 0 and 0.5")
+    pool = data if reference is None else reference
+    result = []
+    for name in columns:
+        values = pl.col(name).cast(pl.Float64)
+        valid = values.filter(values.is_finite())
+        lower, upper = pool.select(
+            valid.quantile(alpha, interpolation="linear").alias("lower"),
+            valid.quantile(1 - alpha, interpolation="linear").alias("upper"),
+        ).row(0)
+        if lower is None:
+            raise ValueError(f"No finite reference values for {name}")
+        result.append(values.fill_nan(None).clip(lower, upper))
+    return data.with_columns(result)
 
 
 def adjust_per_90(
@@ -69,7 +50,7 @@ def adjust_per_90(
     columns: Sequence[str],
 ) -> pl.DataFrame:
     """
-    Adjust selected columns from the given DataFrame to be per 90 minutes played.
+    Adjust selected totals per 90. Non-positive or non-finite minutes yield null.
 
     Args:
         data: DataFrame to adjust from.
@@ -79,7 +60,12 @@ def adjust_per_90(
         Adjusted DataFrame.
     """
 
-    return data.with_columns((pl.col(columns) / pl.col("minutes")) * 90)
+    minutes = pl.col("minutes").cast(pl.Float64)
+    return data.with_columns(
+        pl.when(minutes.is_finite() & (minutes > 0)).then(
+            pl.col(columns) / minutes * 90
+        )
+    )
 
 
 def adjust_defensive_stats(
@@ -136,9 +122,11 @@ def filter_categories(
         categories = [categories]
 
     stats = list(
-        itertools.chain.from_iterable(
-            v for k, v in stats_config.items() if k in categories
+        dict.fromkeys(
+            name
+            for key, names in stats_config.items()
+            if key in categories
+            for name in names
         )
     )
-
     return data.select(stats) if retain else data.drop(stats, strict=False)

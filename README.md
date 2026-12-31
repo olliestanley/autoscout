@@ -339,3 +339,18 @@ match counts, player and team totals, xG coverage and event reconciliation. CI r
 to the default branch.
 
 For notebook work, install the optional kernel with `uv sync --extra notebooks`.
+
+## Migrating existing analyses
+
+- Use `pl.concat(frames, how="diagonal_relaxed")` to keep the union of
+  columns, or explicitly select common columns before concatenating.
+  The old `combine_data`, `fit_kmeans` and `vis.chart.scatter` wrappers
+  have been removed. Call scikit-learn and your plotting library directly.
+- `get_record`, `search_similar` and radar selection accept exact key mappings
+  such as `{"player_id": "p", "team_id": "t"}`. Missing or ambiguous
+  records raise an error. Namesakes with different IDs require a key.
+- `search_similar` accepts an optional candidate `reference`, matching
+  group columns in `by`, a feature-to-weight mapping, `exclude_self` and
+  `include_distance`. Use comparable rates. Non-finite candidates are skipped.
+- Per-90 conversion returns null for invalid minutes. Clipping accepts a
+  separate reference pool. Custom category filters deduplicate shared fields.

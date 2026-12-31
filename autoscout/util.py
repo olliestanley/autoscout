@@ -1,31 +1,43 @@
+"""Record selection for profiles, search and visualisation."""
+
+from collections.abc import Mapping
+
 import polars as pl
 
+type Record = int | str | Mapping[str, str | int]
 
-def get_record(data: pl.DataFrame, index: str | int) -> pl.DataFrame:
+
+def get_record(data: pl.DataFrame, index: Record) -> pl.DataFrame:
+    """Resolve a row number, display name or exact key mapping to one row.
+
+    Use {"player_id": ..., "team_id": ...} for multi-club players. Names
+    prefer the unique longest appearance when identity is unambiguous.
+    Exact keys must always identify one row.
     """
-    Get a single row from the given DataFrame, based on a contextually interpreted
-    `index` value.
-
-    Args:
-        data: Initial DataFrame to get a row from.
-        index: Identifier for the row. If `index` is of type `int`, it will be used as
-            a row index, so the result will be `data[index]`. If `index` is of
-            type `str` it will be used to obtain a row by matching `index` to a player
-            or team name column. If both a player and team column are present, player
-            is preferred. If there are multiple matches, the row with the greatest
-            value of the `minutes` column is preferred.
-
-    Returns:
-        DataFrame containing a single row from the input DataFrame.
-    """
-
     if isinstance(index, int):
         return data[index]
-
-    name_column = "player" if "player" in data.columns else "team"
-    matches = data.filter(pl.col(name_column) == index)
-    if matches.height > 1:
-        return matches.sort(
-            "minutes", descending=True, nulls_last=True, maintain_order=True
-        ).head(1)
+    if isinstance(index, str):
+        column = "player" if "player" in data.columns else "team"
+        matches = data.filter(pl.col(column) == index)
+        identity = f"{column}_id"
+        if (
+            matches.height > 1
+            and identity in matches.columns
+            and matches[identity].n_unique() > 1
+        ):
+            raise ValueError(
+                f"Ambiguous {column} name {index!r}. Select by {identity}."
+            )
+        if matches.height > 1 and "minutes" in matches.columns:
+            minutes = pl.col("minutes").cast(pl.Float64).fill_nan(None)
+            if matches.select(minutes.is_not_null().any()).item():
+                matches = matches.filter(minutes == minutes.max())
+    else:
+        if not index:
+            raise ValueError("Specify a non-empty record key")
+        matches = data.filter(*(pl.col(k) == v for k, v in index.items()))
+    if matches.is_empty():
+        raise ValueError(f"No record matches {index!r}")
+    if matches.height != 1:
+        raise ValueError(f"Ambiguous record {index!r}. Specify additional key columns.")
     return matches

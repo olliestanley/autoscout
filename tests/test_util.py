@@ -3,6 +3,7 @@ Unit tests for autoscout.util module.
 """
 
 import polars as pl
+import pytest
 
 from autoscout import util
 
@@ -64,3 +65,26 @@ class TestGetRecord:
         assert isinstance(result, pl.DataFrame)
         assert len(result) == 1
         assert result["minutes"][0] == 300  # highest minutes for Team A
+
+
+def test_record_namesakes_and_multi_club_keys():
+    rows = pl.DataFrame(
+        {
+            "player": ["A"] * 3,
+            "player_id": ["1", "2", "2"],
+            "team_id": ["x", "x", "y"],
+            "minutes": [5, 12, 30],
+        }
+    )
+    with pytest.raises(ValueError, match="Ambiguous"):
+        util.get_record(rows, "A")
+    with pytest.raises(ValueError, match="Ambiguous"):
+        util.get_record(rows, {"player_id": "2"})
+    assert (
+        util.get_record(rows, {"player_id": "2", "team_id": "x"})["minutes"].item()
+        == 12
+    )
+    with pytest.raises(ValueError, match="No record"):
+        util.get_record(rows, "absent")
+    with pytest.raises(ValueError, match="Ambiguous"):
+        util.get_record(pl.DataFrame({"team": ["X", "X"]}), "X")

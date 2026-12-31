@@ -7,7 +7,6 @@ from typing import Self
 
 import numpy as np
 import polars as pl
-from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import MinMaxScaler
 
@@ -95,8 +94,3 @@ def estimate_style_ratings(
     if not config:
         return data
     return StyleRatings.fit(data, config).transform(data)
-
-
-def fit_kmeans(data: pl.DataFrame, columns: Sequence[str], n_clusters: int) -> KMeans:
-    """Fit KMeans with the given cluster count and caller-prepared features."""
-    return KMeans(n_clusters=n_clusters).fit(data.select(columns))

@@ -32,3 +32,41 @@ def test_search_similar_with_num_greater_than_data():
     result = search.search_similar(data, ["goals"], "Target", num=100)
 
     assert_frame_equal(result, data[[1, 2, 0]])
+
+
+def test_weighted_reference_search_excludes_identity_and_missing_features():
+    target = pl.DataFrame(
+        {"player_id": ["A"], "position": ["ST"], "x": [0.0], "y": [0.0]}
+    )
+    pool = pl.DataFrame(
+        {
+            "player_id": list("ABCDEF"),
+            "position": ["ST"] * 5 + ["GK"],
+            "x": [0.0, 1.0, 0.0, None, float("inf"), 0.0],
+            "y": [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        }
+    )
+    result = search.search_similar(
+        target,
+        ["x", "y"],
+        {"player_id": "A"},
+        reference=pool,
+        by="position",
+        weights={"x": 4},
+        exclude_self=True,
+        include_distance=True,
+    )
+    assert result.select("player_id", "distance").rows() == [("C", 1.0), ("B", 2.0)]
+
+
+def test_search_empty_ties_and_invalid_inputs():
+    data = pl.DataFrame({"player": ["B", "A", "C"], "x": [1.0, 1.0, float("nan")]})
+    assert search.search_similar(data, ["x"], "A", exclude_self=True)[
+        "player"
+    ].to_list() == ["B"]
+    assert search.search_similar(data, ["x"], "A", reference=data.clear()).is_empty()
+    with pytest.raises(ValueError, match="finite"):
+        search.search_similar(data, ["x"], "C")
+    for weights in ({"x": -1}, {"x": 0}, {"other": 1}):
+        with pytest.raises(ValueError):
+            search.search_similar(data, ["x"], 0, weights=weights)

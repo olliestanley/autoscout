@@ -9,59 +9,6 @@ from polars.testing import assert_frame_equal
 from autoscout import preprocess
 
 
-class TestCombineData:
-    """Tests for preprocess.combine_data function."""
-
-    def test_combine_data_basic(self):
-        """Should concatenate DataFrames vertically."""
-        df1 = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
-        df2 = pl.DataFrame({"a": [5, 6], "b": [7, 8]})
-
-        result = preprocess.combine_data([df1, df2])
-
-        assert len(result) == 4
-        assert list(result["a"]) == [1, 2, 5, 6]
-        assert list(result["b"]) == [3, 4, 7, 8]
-
-    def test_combine_data_inner_join_drops_extra_columns(self):
-        """Should drop columns not in all DataFrames with retain_nans=False."""
-        df1 = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
-        df2 = pl.DataFrame({"a": [5, 6], "c": [7, 8]})
-
-        result = preprocess.combine_data([df1, df2], retain_nans=False)
-
-        assert "a" in result.columns
-        assert "b" not in result.columns
-        assert "c" not in result.columns
-
-    def test_combine_data_outer_join_retains_all_columns(self):
-        """Should retain all columns with retain_nans=True."""
-        df1 = pl.DataFrame({"a": [1, 2], "b": [3, 4]})
-        df2 = pl.DataFrame({"a": [5, 6], "c": [7, 8]})
-
-        result = preprocess.combine_data([df1, df2], retain_nans=True)
-
-        assert "a" in result.columns
-        assert "b" in result.columns
-        assert "c" in result.columns
-        assert result["b"][2] is None
-        assert result["c"][0] is None
-
-    def test_combine_data_multiple_dataframes(self):
-        """Should combine more than two DataFrames."""
-        dfs = [pl.DataFrame({"a": [i]}) for i in range(5)]
-
-        result = preprocess.combine_data(dfs)
-
-        assert len(result) == 5
-        assert list(result["a"]) == [0, 1, 2, 3, 4]
-
-    def test_combine_data_empty_list(self):
-        """Should handle empty list gracefully."""
-        with pytest.raises(ValueError):
-            preprocess.combine_data([])
-
-
 def test_clamp_by_percentiles_clips_each_selected_column_to_its_own_bounds():
     data = pl.DataFrame(
         {
@@ -209,3 +156,23 @@ def test_adjust_defensive_stats_rejects_out_of_range_possession():
 
     with pytest.raises(ValueError, match="between 0 and 100"):
         preprocess.adjust_defensive_stats(players, possession, ["tackles_won"])
+
+
+def test_rates_ignore_invalid_minutes():
+    rows = pl.DataFrame(
+        {"minutes": [0.0, -10.0, None, float("nan"), float("inf"), 45.0], "a": [3] * 6}
+    )
+    assert preprocess.adjust_per_90(rows, ["a"])["a"].to_list() == [None] * 5 + [6.0]
+
+
+def test_reference_clamp_and_overlapping_categories():
+    rows = pl.DataFrame({"x": [0, 10], "y": [3, 4]})
+    pool = pl.DataFrame({"x": [1.0, 3.0, float("inf")]})
+    assert preprocess.clamp_by_percentiles(rows, ["x"], 0, reference=pool)[
+        "x"
+    ].to_list() == [1, 3]
+    with pytest.raises(ValueError, match="alpha"):
+        preprocess.clamp_by_percentiles(rows, ["x"], 0.6)
+    assert preprocess.filter_categories(
+        rows, {"a": ["x"], "b": ["x", "y"]}, ["a", "b"]
+    ).equals(rows)

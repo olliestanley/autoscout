@@ -9,16 +9,6 @@ from polars.testing import assert_frame_equal
 from autoscout import analyse
 
 
-def test_fit_kmeans_clusters_only_requested_features():
-    data = pl.DataFrame(
-        {"player": ["A", "B", "C", "D", "E", "F"], "shots": [0, 0, 10, 10, 20, 20]}
-    )
-
-    model = analyse.fit_kmeans(data, ["shots"], n_clusters=3)
-
-    assert sorted(model.cluster_centers_.ravel()) == pytest.approx([0, 10, 20])
-
-
 def test_style_rating_uses_later_configured_metrics():
     data = pl.DataFrame(
         {

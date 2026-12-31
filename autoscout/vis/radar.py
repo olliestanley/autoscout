@@ -5,15 +5,15 @@ import matplotlib as mpl
 import polars as pl
 from mplsoccer import Radar
 
-from autoscout.util import get_record
+from autoscout.util import Record, get_record
 from autoscout.vis import constant
 
 
 def plot_radar(
     data: pl.DataFrame,
     columns: Sequence[str],
-    index: str | int,
-    index_compare: str | int | None = None,
+    index: Record,
+    index_compare: Record | None = None,
     columns_display: Sequence[str] | None = None,
     lower_is_better: Sequence[str] | None = None,
     min_values: Sequence[float] | str = "auto",
