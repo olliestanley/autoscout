@@ -44,6 +44,25 @@ players = season_players(matches)
 teams = team_matches(matches)
 ```
 
+### Extended player counts (schema 2)
+
+Re-export cached seasons to pick up the additional columns. Both player tables
+include 250 additional counts covering shooting, passing, possession, defence,
+duels, discipline and goalkeeping. For example:
+
+```python
+players.select("player", "team", "shots_on_target", "progressive_carries",
+               "take_ons_won", "tackles", "aerials_lost", "saves")
+```
+
+See `autoscout.data.schema.EXTRA_STATS` for the full list and
+`pannadata.EXTRA_COUNTS` for the source-to-output mapping. Values preserve
+Opta definitions. A missing optional source column yields null, including in
+season totals if any appearance lacks that column. Blanks in a supplied count
+column count as zero, so a zero alone cannot establish historical coverage.
+Appearance rows also retain position side, formation slot, substitute position
+and name components when available. Formation slots are strings, never totals.
+
 ## Dataset provenance
 
 Each download writes `manifest.json` beside the tables. It records the installed

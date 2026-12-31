@@ -12,9 +12,11 @@ import polars as pl
 
 from . import opta
 from .schema import (
-    ADDITIVE_STATS,
+    APPEARANCE_DETAILS,
+    CORE_STATS,
     EVENT_KEY,
     EVENTS,
+    EXTRA_STATS,
     PLAYER_MATCH_KEY,
     PLAYER_MATCHES,
     TEAM_MATCH_KEY,
@@ -48,6 +50,69 @@ COUNTS = {
     "total_clearance": "clearances",
     "total_cross": "crosses",
 }
+# Extended counts are optional in older releases. Map provider spellings
+# separately so the stable output schema does not depend on the raw file.
+_EXTRA_NAMES = {
+    "crosses_completed": "accurate_cross",
+    "goal_kicks_completed": "accurate_goal_kicks",
+    "keeper_sweeps_completed": "accurate_keeper_sweeper",
+    "keeper_throws_completed": "accurate_keeper_throws",
+    "launches_completed": "accurate_launches",
+    "long_balls_completed": "accurate_long_balls",
+    "through_balls_completed": "accurate_through_ball",
+    "aerials_lost": "aerial_lost",
+    "free_kick_shots": "att_freekick_total",
+    "headed_shots": "att_hd_total",
+    "penalties_scored": "att_pen_goal",
+    "penalties_off_target": "att_pen_miss",
+    "penalties_hit_post": "att_pen_post",
+    "penalties_saved_by_keeper": "att_pen_target",
+    "big_chances_created": "big_chance_created",
+    "big_chances_missed": "big_chance_missed",
+    "big_chances_scored": "big_chance_scored",
+    "passes_blocked": "blocked_pass",
+    "challenges_lost": "challenge_lost",
+    "clean_sheets": "clean_sheet",
+    "corners_taken": "corner_taken",
+    "duels_lost": "duel_lost",
+    "duels_won": "duel_won",
+    "errors_leading_to_goal": "error_lead_to_goal",
+    "errors_leading_to_shot": "error_lead_to_shot",
+    "starts": "game_started",
+    "high_claims_won": "good_high_claim",
+    "headed_passes": "head_pass",
+    "shots_hit_woodwork": "hit_woodwork",
+    "shots_on_target": "ontarget_scoring_att",
+    "shots_blocked": "outfielder_block",
+    "penalty_goals_conceded": "pen_goals_conceded",
+    "penalties_conceded": "penalty_conceded",
+    "penalties_faced": "penalty_faced",
+    "penalties_saved": "penalty_save",
+    "penalties_won": "penalty_won",
+    "red_cards": "red_card",
+    "saves_inside_box": "saved_ibox",
+    "saves_outside_box": "saved_obox",
+    "second_yellows": "second_yellow",
+    "final_third_passes_completed": "successful_final_third_passes",
+    "chipped_passes": "total_chipped_pass",
+    "take_ons": "total_contest",
+    "final_third_passes": "total_final_third_passes",
+    "flick_ons": "total_flick_on",
+    "high_claims": "total_high_claim",
+    "keeper_sweeps": "total_keeper_sweeper",
+    "launches": "total_launches",
+    "long_balls": "total_long_balls",
+    "offsides": "total_offside",
+    "substitutions_off": "total_sub_off",
+    "substitute_appearances": "total_sub_on",
+    "tackles": "total_tackle",
+    "through_balls": "total_through_ball",
+    "touches_final_third": "touches_in_final_third",
+    "miscontrols": "unsuccessful_touch",
+    "take_ons_won": "won_contest",
+    "yellow_cards": "yellow_card",
+}
+EXTRA_COUNTS = {_EXTRA_NAMES.get(stat, stat): stat for stat in EXTRA_STATS}
 FIELDS = {"match_date": "date", "team_name": "team", "player_name": "player", **COUNTS}
 
 
@@ -101,7 +166,12 @@ def refresh(cache: Path, *, events_for: str | None = None) -> None:
 
 
 def read_season(
-    path: Path, competition: str, season: str, fields: list[str]
+    path: Path,
+    competition: str,
+    season: str,
+    fields: list[str],
+    *,
+    optional: tuple[str, ...] = (),
 ) -> pl.DataFrame:
     """Read selected fields from a Pannadata asset using provider league and season labels."""
     table = pl.scan_parquet(path)
@@ -110,6 +180,10 @@ def read_season(
         re.sub(r"(?<!^)(?=[A-Z])", "_", c).lower(): c
         for c in table.collect_schema().names()
     }
+    # Prefer the literal name when both formation_place and formationPlace exist.
+    names.update(
+        {name: name for name in table.collect_schema().names() if name in names}
+    )
     missing = set(["competition", "season", *fields]) - names.keys()
     if missing:
         raise ValueError(f"{path.name} missing columns: {sorted(missing)}")
@@ -117,19 +191,33 @@ def read_season(
         table.filter(
             (pl.col("competition") == competition) & (pl.col("season") == season)
         )
-        .select(pl.col(names[c]).alias(c) for c in fields)
+        .select(pl.col(names[c]).alias(c) for c in (*fields, *optional) if c in names)
         .collect()
     )
 
 
 def player_matches(stats: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
     """Join scored shots to appearances. Unknown xG stays missing."""
+    present = {raw: name for raw, name in EXTRA_COUNTS.items() if raw in stats.columns}
     data = (
-        stats.rename(FIELDS)
+        stats.rename(FIELDS | present)
         .filter(pl.col("minutes").fill_nan(None) > 0)
         .with_columns(
             pl.col("date").cast(pl.String).str.slice(0, 10),
-            pl.col(ADDITIVE_STATS).fill_nan(None).fill_null(0),
+            pl.col([*CORE_STATS, *present.values()])
+            .cast(pl.Float64)
+            .fill_nan(None)
+            .fill_null(0),
+            *(
+                pl.lit(None, dtype=pl.Float64).alias(name)
+                for name in EXTRA_STATS
+                if name not in present.values()
+            ),
+            *(
+                pl.lit(None, dtype=pl.String).alias(name)
+                for name in APPEARANCE_DETAILS
+                if name not in stats.columns
+            ),
         )
     )
     if data.is_empty():
@@ -177,7 +265,11 @@ def load_matches(cache: Path, competition: str, season: int) -> pl.DataFrame:
     league = LEAGUES.get(competition, competition)
     label = f"{season - 1}-{season}"
     stats = read_season(
-        cache / ASSETS[0], league, label, [*PLAYER_MATCH_KEY, "position", *FIELDS]
+        cache / ASSETS[0],
+        league,
+        label,
+        [*PLAYER_MATCH_KEY, "position", *FIELDS],
+        optional=(*APPEARANCE_DETAILS, *EXTRA_COUNTS),
     )
     shots = read_season(
         cache / ASSETS[1],

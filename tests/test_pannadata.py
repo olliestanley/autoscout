@@ -239,3 +239,51 @@ def test_offline_export_fingerprints_only_inputs_and_outputs_used(
                 meta["sha256"]
                 == hashlib.sha256((directory / name).read_bytes()).hexdigest()
             )
+
+
+def test_extended_counts_and_formation_metadata(tmp_path, sample):
+    stats, shots = sample
+    stats.with_columns(
+        competition=pl.lit("EPL"),
+        season=pl.lit("2026-2027"),
+        progressiveCarries=pl.Series([1.0, None, 2.0, float("nan"), 99.0]),
+        totalContest=pl.lit(4),
+        wonContest=pl.lit(2),
+        shots_on_target_unused=pl.lit(99),
+        ontargetScoringAtt=pl.lit(1),
+        saves=pl.lit(3),
+        total_tackle=pl.lit(5),
+        yellowCard=pl.lit(1),
+        formation_place=pl.lit("6"),
+        formationPlace=pl.lit(9.0),
+        position_side=pl.lit("Left/Centre"),
+    ).write_parquet(tmp_path / panna.ASSETS[0])
+    shots.with_columns(
+        competition=pl.lit("EPL"), season=pl.lit("2026-2027")
+    ).write_parquet(tmp_path / panna.ASSETS[1])
+    matches = panna.load_matches(tmp_path, "eng1", 2027)
+    assert matches.schema == schema.PLAYER_MATCHES
+    assert matches.select("formation_place", "position_side").unique().rows() == [
+        ("6", "Left/Centre")
+    ]
+    players = season_players(matches)
+    assert players.schema == schema.PLAYERS
+    assert players.sort("player_id")["progressive_carries"].to_list() == [3, 0]
+    assert players.select(
+        "take_ons",
+        "take_ons_won",
+        "shots_on_target",
+        "saves",
+        "tackles",
+        "yellow_cards",
+    ).unique().rows() == [(8, 4, 2, 6, 10, 2)]
+    assert players["keeper_sweeps"].null_count() == 2
+    assert set(panna.EXTRA_COUNTS.values()) == set(schema.EXTRA_STATS)
+
+
+def test_missing_extended_counts_remain_unknown(sample):
+    stats, shots = sample
+    first = panna.player_matches(stats.head(2), shots)
+    second = panna.player_matches(stats.tail(3).with_columns(carries=pl.lit(5)), shots)
+    assert first["carries"].null_count() == 2
+    assert season_players(pl.concat([first, second]))["carries"].null_count() == 2

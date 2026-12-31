@@ -9,7 +9,9 @@ def season_players(matches: pl.DataFrame) -> pl.DataFrame:
     """One row per player and club, within one competition-season."""
     keys = PLAYER_SEASON_KEY
     results = matches.group_by(keys).agg(
-        pl.col(ADDITIVE_STATS).sum(),
+        pl.when(pl.col(ADDITIVE_STATS).count() == pl.len()).then(
+            pl.col(ADDITIVE_STATS).sum()
+        ),
         pl.col("player", "team").drop_nulls().last(),
         games=pl.len(),
         **{
