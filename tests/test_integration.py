@@ -4,13 +4,14 @@ from pathlib import Path
 
 import pytest
 
+from autoscout import events
 from autoscout.data import pannadata
 
 
 @pytest.mark.integration
 def test_live_premier_league():
     cache = Path("data/pannadata/cache")
-    pannadata.refresh(cache)
+    pannadata.refresh(cache, events_for="eng1")
     matches = pannadata.load_matches(cache, "eng1", 2026)
     teams = pannadata.team_matches(matches)
     players = pannadata.season_players(matches)
@@ -32,3 +33,12 @@ def test_live_premier_league():
     scored = matches.drop_nulls(["xg", "npxg"])
     assert (scored["xg"] >= scored["npxg"]).all()
     assert scored["npxg"].sum() > 0
+
+    stream = events.load("eng1", 2026, cache=cache)
+    coverage = events.audit(stream, matches)
+    print(
+        f"{stream.height:,} events, {coverage['consistent'].mean():.2%} team-matches reconciled"
+    )
+    assert coverage.height == 760
+    assert coverage["consistent"].mean() >= 0.99
+    assert stream["date"].null_count() == 0

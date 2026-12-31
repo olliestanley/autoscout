@@ -41,16 +41,21 @@ COUNTS = {
 FIELDS = {"match_date": "date", "team_name": "team", "player_name": "player", **COUNTS}
 
 
-def refresh(cache: Path) -> None:
-    """Refresh changed assets only. Stage both downloads before replacing files."""
+def event_asset(competition: str) -> str:
+    return f"events_{LEAGUES[competition]}.parquet"
+
+
+def refresh(cache: Path, *, events_for: str | None = None) -> None:
+    """Refresh changed assets only. Stage all downloads before replacing files."""
     cache.mkdir(parents=True, exist_ok=True)
     stamp = cache / "release.json"
     previous = json.loads(stamp.read_text()) if stamp.exists() else {}
     with urlopen(RELEASE, timeout=30) as response:
         assets = {a["name"]: a for a in json.load(response)["assets"]}
-    versions = {name: assets[name]["updated_at"] for name in ASSETS}
+    requested = ASSETS if events_for is None else (*ASSETS, event_asset(events_for))
+    versions = {name: assets[name]["updated_at"] for name in requested}
     with TemporaryDirectory(dir=cache) as tmp:
-        for name in ASSETS:
+        for name in requested:
             asset = assets[name]
             path = cache / name
             if (
@@ -69,10 +74,13 @@ def refresh(cache: Path) -> None:
                 raise ValueError(f"Incomplete Pannadata download: {name}")
         for staged in Path(tmp).iterdir():
             staged.replace(cache / staged.name)
-        stamp.write_text(json.dumps(versions))
+        stamp.write_text(json.dumps(previous | versions))
 
 
-def _read(path: Path, competition: str, season: str, fields: list[str]) -> pl.DataFrame:
+def read_season(
+    path: Path, competition: str, season: str, fields: list[str]
+) -> pl.DataFrame:
+    """Read selected fields from a Pannadata asset using provider league and season labels."""
     table = pl.scan_parquet(path)
     # Raw Opta stats use camelCase, the R dictionary uses snake_case.
     names = {
@@ -198,8 +206,8 @@ def load_matches(cache: Path, competition: str, season: int) -> pl.DataFrame:
     """Load cached data using AutoScout's season end year."""
     league = LEAGUES.get(competition, competition)
     label = f"{season - 1}-{season}"
-    stats = _read(cache / ASSETS[0], league, label, [*KEY, "position", *FIELDS])
-    shots = _read(
+    stats = read_season(cache / ASSETS[0], league, label, [*KEY, "position", *FIELDS])
+    shots = read_season(
         cache / ASSETS[1], league, label, [*KEY, "situation", "xg", "is_own_goal"]
     )
     return player_matches(stats, shots)

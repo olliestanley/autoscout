@@ -31,6 +31,58 @@ substitute-only players. Use player and team IDs to distinguish namesakes.
 Missing or incomplete shot data leaves xG blank. A player with no shots receives
 zero. Non-penalty xG excludes penalties.
 
+## Match events
+
+Add `--events` to download the league's full event history (about 300 MB for
+the Premier League) and export just the requested season. The usual three
+tables are unchanged. Use `--offline --events` to reuse the local files.
+
+```shell
+uv run python scripts/data/download_pannadata.py --competition eng1 --season 2026 --events
+```
+
+This adds `events.parquet` and `event_coverage.csv` to the season directory.
+Read the Parquet lazily or build the same Polars frame from the raw cache.
+
+```python
+import polars as pl
+from autoscout import events
+
+stream = events.load("eng1", 2026)
+crosses = stream.filter(pl.col("is_cross"))
+shots = stream.filter(pl.col("event_type") == "shot")
+
+seasons = pl.scan_parquet("data/pannadata/eng1/*/events.parquet")
+```
+
+- Each row represents a full-feed event keyed by `match_id` and `event_id`.
+  The zero-based `event_index` orders events within each match by period and
+  clock, with pre-match setup first and source order breaking same-second ties.
+  Ties do not guarantee causal order. Administrative, deleted and unknown
+  events remain in the stream. Filter them before reconstructing possessions.
+- `competition` uses AutoScout codes and `season` is the ending year.
+  Dates come from player stats. Player IDs can be null. The original
+  `type_id`, `outcome` flag and `qualifier_json` sit alongside `event_type`.
+  Unknown codes map to `unknown`. Coordinates retain the provider's 0–100
+  scale, including out-of-play values beyond the pitch. Missing end
+  coordinates are null. Pass flags include crosses, through balls, throw-ins
+  and goal kicks. Offside passes have their own event type.
+- Shots include penalties and own goals. Shot details such as `body_part`,
+  `situation`, `is_goal`, `is_own_goal`, `provider_xg` and `provider_xgot` are
+  joined by event key. Locations come from the full stream. Duplicate keys or
+  conflicting shot identities raise errors. Unmatched shots trigger a warning.
+  Shots present only in the shot file have no row in the stream.
+- `events.audit(stream, appearances)` produces the coverage CSV. It compares
+  shots and goals excluding flagged own goals with each side's player totals,
+  flags missing sides and counts shots without enrichment. Check both sides
+  before using a match. Early seasons can lack appearance minutes even when
+  events are present. Agreement does not guarantee complete pass sequences
+  or detect fixtures absent from both feeds.
+
+The cache and exports are refreshed in place. Preserve a copy for reproducible
+experiments. Full-match totals, raw qualifiers, shot outcome codes and provider
+predictions can leak information into pre-shot models.
+
 ## Player scouting
 
 ```shell
@@ -103,7 +155,7 @@ uv run pytest -s tests/test_integration.py
 ```
 
 The live test checks the complete 2025–26 Premier League export, including
-match counts, player and team totals, and xG coverage. CI runs it on pushes
+match counts, player and team totals, xG coverage and event reconciliation. CI runs it on pushes
 to the default branch.
 
 For notebook work, install the optional kernel with `uv sync --extra notebooks`.
