@@ -63,6 +63,15 @@ column count as zero, so a zero alone cannot establish historical coverage.
 Appearance rows also retain position side, formation slot, substitute position
 and name components when available. Formation slots are strings, never totals.
 
+## Player stat registry
+
+`autoscout.stats.STATS` maps column names to immutable metadata. Use
+`stat_names(category="passing", position="CM", per_90=True)` to select
+passing totals suitable for rates. All filters are optional. Check the
+column exists in your table before selecting it. Position eligibility is
+a reporting recommendation. Pool additive totals before normalising.
+Recompute `passes_pct` from summed completions and attempts.
+
 ## Dataset provenance
 
 Each download writes `manifest.json` beside the tables. It records the installed
