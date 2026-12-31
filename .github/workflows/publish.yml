@@ -1,0 +1,62 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          expected="v$(uv version --short)"
+          if [[ "$RELEASE_TAG" != "$expected" ]]; then
+            echo "Expected tag $expected, got $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+      - name: Build and validate distributions
+        run: |
+          uv build
+          uvx twine check --strict dist/*
+
+      - name: Test the installed wheel outside the checkout
+        run: |
+          uv sync --locked --no-install-project
+          uv pip install --no-deps dist/*.whl
+          source .venv/bin/activate
+          cd "$RUNNER_TEMP"
+          autoscout download --help
+          pytest "$GITHUB_WORKSPACE/tests" -m "not integration"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

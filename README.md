@@ -4,13 +4,12 @@ Football scouting and analytics using Pannadata’s Opta releases.
 
 ## Quickstart
 
-Use Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
+Install AutoScout with Python 3.12 or later. Run the download command from the
+directory where you want to store the data.
 
 ```shell
-git clone https://github.com/olliestanley/autoscout.git
-cd autoscout
-uv sync
-uv run python scripts/data/download_pannadata.py --competition eng1 --season 2026
+python -m pip install autoscout
+autoscout download --competition eng1 --season 2026
 ```
 
 The command exports the completed 2025–26 Premier League season. Pass the season’s
@@ -52,7 +51,7 @@ the Premier League) and export just the requested season. The usual three
 tables are unchanged. Use `--offline --events` to reuse the local files.
 
 ```shell
-uv run python scripts/data/download_pannadata.py --competition eng1 --season 2026 --events
+autoscout download --competition eng1 --season 2026 --events
 ```
 
 This adds `events.parquet` and `event_coverage.csv` to the season directory.
@@ -98,6 +97,10 @@ experiments. Full-match totals, raw qualifiers, shot outcome codes and provider
 predictions can leak information into pre-shot models.
 
 ## Player scouting
+
+The [example scripts](https://github.com/olliestanley/autoscout/tree/master/examples)
+and their configuration live in the repository. Run the following commands
+from a checkout (see [Development](#development)) with the data downloaded there.
 
 ```shell
 uv run python examples/scout_players.py data/pannadata/eng1/2026/players.csv
@@ -163,7 +166,12 @@ possession value.
 
 ## Development
 
+Use [uv](https://docs.astral.sh/uv/) to run the examples and tests from source.
+
 ```shell
+git clone https://github.com/olliestanley/autoscout.git
+cd autoscout
+uv sync
 uv run pytest -m "not integration"
 uv run pytest -s tests/test_integration.py
 ```
@@ -173,4 +181,3 @@ match counts, player and team totals, xG coverage and event reconciliation. CI r
 to the default branch.
 
 For notebook work, install the optional kernel with `uv sync --extra notebooks`.
-For a runtime-only pip installation, use `pip install -e .`.

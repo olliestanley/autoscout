@@ -1,4 +1,4 @@
-"""Refresh Pannadata and export one league-season."""
+"""AutoScout command line interface."""
 
 import argparse
 from pathlib import Path
@@ -9,7 +9,11 @@ from autoscout.data import season_players, team_matches
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    cli = argparse.ArgumentParser(description="Football scouting and analytics")
+    commands = cli.add_subparsers(required=True)
+    parser = commands.add_parser(
+        "download", help="Refresh Pannadata and export one competition-season"
+    )
     parser.add_argument("--competition", default="eng1", choices=panna.LEAGUES)
     parser.add_argument("--season", type=int, required=True, help="Season end year")
     parser.add_argument("--offline", action="store_true", help="Reuse cached Parquets")
@@ -18,7 +22,7 @@ def main() -> None:
         action="store_true",
         help="Also export the full event stream as Parquet",
     )
-    args = parser.parse_args()
+    args = cli.parse_args()
     root = Path("data/pannadata")
     cache = root / "cache"
     if not args.offline:
@@ -45,7 +49,7 @@ def main() -> None:
         )
     missing = teams.filter(teams["xg_for"].is_null())["match_id"].n_unique()
     print(
-        f"{output}: {games['match_id'].n_unique()} matches through {games['date'].max()}, {missing} matches with incomplete xG"
+        f"{output}: {games['match_id'].n_unique()} matches through {games['date'].max()!s}, {missing} matches with incomplete xG"
     )
 
 
