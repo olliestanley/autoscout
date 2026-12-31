@@ -95,3 +95,21 @@ def normalize(raw: pl.DataFrame) -> pl.DataFrame:
             name: pl.when(is_pass).then(_has(code)) for name, code in PASS_FLAGS.items()
         },
     )
+
+
+def with_link_context(stream: pl.DataFrame) -> pl.DataFrame:
+    """Annotate canonical Opta events for position and action inference.
+
+    Qualifier 145 identifies a substitute's incoming slot. Flags 29 and
+    210 indicate an assisted attempt and a setup respectively. Local
+    related-event IDs (233) are not canonical event IDs.
+    """
+    return stream.with_columns(
+        incoming_slot=pl.when(pl.col("event_type") == "player_on").then(
+            pl.col("qualifier_json").str.json_path_match("$.145")
+        ),
+        is_restart=pl.col("qualifier_json").str.contains(r'"(?:5|6|107|124|127)"\s*:'),
+        is_assisted=_has(29),
+        is_setup=_has(210),
+        has_opponent_link=_has(233),
+    )

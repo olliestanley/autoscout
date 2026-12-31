@@ -140,6 +140,55 @@ The cache and exports are refreshed in place. Preserve a copy for reproducible
 experiments. Full-match totals, raw qualifiers, shot outcome codes and provider
 predictions can leak information into pre-shot models.
 
+## Position groups and inferred links (0.3.0)
+
+Use one competition-season at a time. This example uses the cached appearances
+and events above. Opta-specific qualifiers are decoded separately so other
+providers can supply the same optional context columns.
+
+```python
+import polars as pl
+from autoscout.data import opta, position_group, season_positions
+
+starters = matches.with_columns(position_group())
+context = opta.with_link_context(stream)
+roles = season_positions(matches, context)
+profiles = players.join(roles, on=["team_id", "player_id"])
+
+links = events.link_actions(context)
+tackles = events.link_tackles(context)
+assisted = links.filter(pl.col("link_type") == "shot_assist").join(
+    stream.select("match_id", "event_id", "provider_xg", "is_goal"),
+    left_on=["match_id", "target_event_id"],
+    right_on=["match_id", "event_id"],
+)
+```
+
+- GK covers goalkeepers, CB central defenders, FB full-backs and wing-backs,
+  CM central and defensive midfielders, FW wide and attacking midfielders,
+  and ST strikers. Unknown roles remain null. Season groups use the most
+  minutes in classified starts, breaking ties alphabetically. Pass
+  `by_team=False` to pool clubs. Without classified starts, `estimated`
+  marks roles inferred from substitute keeper metadata or the incoming
+  formation slot matched to the original lineup. Tactical changes can
+  make those assignments inaccurate. The stream is optional for roles.
+- Links carry both event and player IDs. Always join event IDs with
+  `match_id`. A reception targets the next eligible teammate action.
+  A continuation connects consecutive actions by the same player after
+  successful control. Both use a 12-second window. A shot assist links
+  a pass to an assisted shot within 12 seconds. Creation links capture up
+  to two preceding actions within 20 seconds (65 for fouls won). These
+  overlap with assists, so filter by link type before counting.
+- Tackles pair failed take-ons to opposing tackles in either feed order
+  using time and mirrored coordinates. All links are estimates. Period
+  boundaries, selected stoppages and turnovers break sequences. Missing
+  links do not prove an action was unassisted.
+- For other providers, supply string `incoming_slot` on player-on events
+  for substitute inference. Boolean `is_assisted` enables shot assists.
+  Optional booleans `is_setup`, `is_restart` and `has_opponent_link`
+  flag pass setups, restarts and paired duels. Canonical events alone
+  support receptions, continuations, creation estimates and tackle pairing.
+
 ## Event geometry
 
 Use `autoscout.events.geometry` with eager or lazy Polars frames. Coordinates

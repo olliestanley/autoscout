@@ -1,6 +1,6 @@
 [project]
 name = "autoscout"
-version = "0.2.0"
+version = "0.3.0"
 description = "Football scouting and analytics platform using pannadata data"
 readme = "README.md"
 license = "MIT"
