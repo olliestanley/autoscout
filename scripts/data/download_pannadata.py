@@ -5,6 +5,7 @@ from pathlib import Path
 
 from autoscout import events
 from autoscout.data import pannadata as panna
+from autoscout.data import season_players, team_matches
 
 
 def main() -> None:
@@ -23,8 +24,8 @@ def main() -> None:
     if not args.offline:
         panna.refresh(cache, events_for=args.competition if args.events else None)
     games = panna.load_matches(cache, args.competition, args.season)
-    players = panna.season_players(games)
-    teams = panna.team_matches(games)
+    players = season_players(games)
+    teams = team_matches(games)
     output = root / args.competition / str(args.season)
     output.mkdir(parents=True, exist_ok=True)
     for name, table in [

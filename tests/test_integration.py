@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from autoscout import events
-from autoscout.data import pannadata
+from autoscout.data import pannadata, season_players, team_matches
 
 
 @pytest.mark.integration
@@ -13,8 +13,8 @@ def test_live_premier_league():
     cache = Path("data/pannadata/cache")
     pannadata.refresh(cache, events_for="eng1")
     matches = pannadata.load_matches(cache, "eng1", 2026)
-    teams = pannadata.team_matches(matches)
-    players = pannadata.season_players(matches)
+    teams = team_matches(matches)
+    players = season_players(matches)
     print(
         f"{matches['match_id'].n_unique()} matches through {matches['date'].max()}, "
         f"{players['player_id'].n_unique()} players, "

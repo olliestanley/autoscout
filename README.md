@@ -31,6 +31,20 @@ substitute-only players. Use player and team IDs to distinguish namesakes.
 Missing or incomplete shot data leaves xG blank. A player with no shots receives
 zero. Non-penalty xG excludes penalties.
 
+The Polars schemas and keys live in `autoscout.data.schema`. Providers supply
+`PLAYER_MATCHES` in date order for one competition-season. Both summaries
+are derived from those appearances.
+
+```python
+from pathlib import Path
+
+from autoscout.data import pannadata, season_players, team_matches
+
+matches = pannadata.load_matches(Path("data/pannadata/cache"), "eng1", 2026)
+players = season_players(matches)
+teams = team_matches(matches)
+```
+
 ## Match events
 
 Add `--events` to download the league's full event history (about 300 MB for

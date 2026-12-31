@@ -9,6 +9,8 @@ from urllib.request import urlopen
 
 import polars as pl
 
+from .schema import ADDITIVE_STATS, PLAYER_MATCH_KEY, PLAYER_MATCHES, TEAM_MATCH_KEY
+
 RELEASE = "https://api.github.com/repos/peteowen1/pannadata/releases/tags/opta-latest"
 ASSETS = ("opta_player_stats.parquet", "opta_shot_events.parquet")
 LEAGUES = {
@@ -18,7 +20,6 @@ LEAGUES = {
     "ger1": "Bundesliga",
     "fra1": "Ligue_1",
 }
-KEY = ["match_id", "team_id", "player_id"]
 COUNTS = {
     "mins_played": "minutes",
     "goals": "goals",
@@ -106,7 +107,7 @@ def player_matches(stats: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
         .filter(pl.col("minutes").fill_nan(None) > 0)
         .with_columns(
             pl.col("date").cast(pl.String).str.slice(0, 10),
-            pl.col(list(COUNTS.values())).fill_nan(None).fill_null(0),
+            pl.col(ADDITIVE_STATS).fill_nan(None).fill_null(0),
         )
     )
     if data.is_empty():
@@ -116,7 +117,7 @@ def player_matches(stats: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
         # Own goals appear in the event feed but do not count as attempts.
         shots.remove(pl.col("is_own_goal"))
         .with_columns(pl.col("xg").cast(pl.Float64).fill_nan(None))
-        .group_by(KEY)
+        .group_by(PLAYER_MATCH_KEY)
         .agg(
             xg=pl.col("xg").sum(),
             npxg=pl.when(pl.col("situation") == "Penalty")
@@ -128,10 +129,9 @@ def player_matches(stats: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
         )
     )
     # A shot by a player missing from the appearances makes the team total incomplete.
-    team_key = KEY[:2]
     unmatched = (
-        totals.join(data.select(KEY), on=KEY, how="anti")
-        .select(team_key)
+        totals.join(data.select(PLAYER_MATCH_KEY), on=PLAYER_MATCH_KEY, how="anti")
+        .select(TEAM_MATCH_KEY)
         .unique()
         .with_columns(unmatched_team_shots=pl.lit(True))
     )
@@ -139,75 +139,28 @@ def player_matches(stats: pl.DataFrame, shots: pl.DataFrame) -> pl.DataFrame:
         pl.col("scored").fill_null(0) == pl.col("shots")
     )
     return (
-        data.join(totals, on=KEY, how="left", validate="1:1")
-        .join(unmatched, on=team_key, how="left")
+        data.join(totals, on=PLAYER_MATCH_KEY, how="left", validate="1:1")
+        .join(unmatched, on=TEAM_MATCH_KEY, how="left")
         .with_columns(
             pl.col("unmatched_team_shots").fill_null(False),
             pl.when(complete).then(pl.col("xg", "npxg").fill_null(0)),
         )
-        .drop("events", "scored")
+        .select(pl.col(name).cast(dtype) for name, dtype in PLAYER_MATCHES.items())
         .sort("date")
     )
-
-
-def season_players(matches: pl.DataFrame) -> pl.DataFrame:
-    """One row per player and club, within one competition-season."""
-    keys = ["team_id", "player_id"]
-    results = matches.group_by(keys).agg(
-        pl.col(list(COUNTS.values())).sum(),
-        pl.col("player", "team").drop_nulls().last(),
-        games=pl.len(),
-        **{
-            col: pl.when(pl.col(col).count() == pl.len()).then(pl.col(col).sum())
-            for col in ("xg", "npxg")
-        },
-    )
-    roles = (
-        matches.filter(~pl.col("position").is_in(["Substitute", ""]))
-        .group_by(*keys, "position")
-        .agg(pl.col("minutes").sum())
-        .sort("minutes", "position")
-        .unique(subset=keys, keep="last")
-        .select(*keys, "position")
-    )
-    return (
-        results.join(roles, on=keys, how="left")
-        .with_columns(
-            passes_pct=pl.when(pl.col("passes") > 0).then(
-                100 * pl.col("passes_completed") / pl.col("passes")
-            )
-        )
-        .sort(keys)
-    )
-
-
-def team_matches(matches: pl.DataFrame) -> pl.DataFrame:
-    """Return both perspectives of each match, including attempted-pass share."""
-    teams = matches.group_by("match_id", "team_id").agg(
-        pl.col("date", "team").drop_nulls().first(),
-        pl.col("passes").sum(),
-        xg_for=pl.when(
-            (pl.col("xg").count() == pl.len()) & ~pl.col("unmatched_team_shots").any()
-        ).then(pl.col("xg").sum()),
-    )
-    if teams.group_by("match_id").len().filter(pl.col("len") != 2).height:
-        raise ValueError("Expected two teams per match")
-    passes = pl.col("passes")
-    return teams.with_columns(
-        opponent=pl.col("team").reverse().over("match_id"),
-        xg_against=pl.col("xg_for").reverse().over("match_id"),
-        pass_share_pct=pl.when(
-            (passes.is_finite() & (passes > 0)).all().over("match_id")
-        ).then(100 * passes / passes.sum().over("match_id")),
-    ).sort("date", "match_id", "team_id")
 
 
 def load_matches(cache: Path, competition: str, season: int) -> pl.DataFrame:
     """Load cached data using AutoScout's season end year."""
     league = LEAGUES.get(competition, competition)
     label = f"{season - 1}-{season}"
-    stats = read_season(cache / ASSETS[0], league, label, [*KEY, "position", *FIELDS])
+    stats = read_season(
+        cache / ASSETS[0], league, label, [*PLAYER_MATCH_KEY, "position", *FIELDS]
+    )
     shots = read_season(
-        cache / ASSETS[1], league, label, [*KEY, "situation", "xg", "is_own_goal"]
+        cache / ASSETS[1],
+        league,
+        label,
+        [*PLAYER_MATCH_KEY, "situation", "xg", "is_own_goal"],
     )
     return player_matches(stats, shots)

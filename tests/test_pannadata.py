@@ -5,6 +5,7 @@ import polars as pl
 import pytest
 
 from autoscout.data import pannadata as panna
+from autoscout.data import schema, season_players, team_matches
 
 
 @pytest.fixture
@@ -37,7 +38,7 @@ def sample():
             ["a", "red", "p", "Penalty", 0.8, False],
             ["b", "red", "p", "OpenPlay", 0.2, False],
         ],
-        schema=[*panna.KEY, "situation", "xg", "is_own_goal"],
+        schema=[*schema.PLAYER_MATCH_KEY, "situation", "xg", "is_own_goal"],
         orient="row",
     )
     return pl.DataFrame(rows), shots
@@ -45,15 +46,18 @@ def sample():
 
 def test_tables(sample):
     matches = panna.player_matches(*sample)
+    assert matches.schema == schema.PLAYER_MATCHES
     assert len(matches) == 4
-    players = panna.season_players(matches)
+    players = season_players(matches)
+    assert players.schema == schema.PLAYERS
     assert len(players) == 2
     assert (
         players.filter(pl.col("player_id") == "p")
         .select("minutes", "passes_pct", "position", "xg", "npxg")
         .row(0)
     ) == (120, 50, "Midfielder", 1, 0.2)
-    teams = panna.team_matches(matches)
+    teams = team_matches(matches)
+    assert teams.schema == schema.TEAM_MATCHES
     blue = teams.filter(pl.col("team") == "blue")
     assert blue["opponent"].to_list() == ["red", "red"]
     assert blue["xg_against"].to_list() == [0.8, 0.2]
@@ -72,7 +76,7 @@ def test_pass_share_is_missing_for_both_teams_when_one_has_no_passes(sample):
         .otherwise(pl.col("passes"))
         .alias("passes")
     )
-    teams = panna.team_matches(matches)
+    teams = team_matches(matches)
 
     assert teams.filter(pl.col("match_id") == "a")["pass_share_pct"].to_list() == [
         None,
@@ -89,9 +93,9 @@ def test_incomplete_shots(sample, missing):
     else:
         shots[1, "xg"] = float("nan") if missing == "nan" else None
     matches = panna.player_matches(stats, shots)
-    player = panna.season_players(matches).filter(pl.col("player_id") == "p")
+    player = season_players(matches).filter(pl.col("player_id") == "p")
     assert player.select("xg", "npxg").row(0) == (None, None)
-    assert panna.team_matches(matches)["xg_against"].null_count() == 1
+    assert team_matches(matches)["xg_against"].null_count() == 1
 
 
 def test_own_goal_does_not_invalidate_a_real_shot(sample):
@@ -106,9 +110,9 @@ def test_own_goal_does_not_invalidate_a_real_shot(sample):
         )
     )
     matches = panna.player_matches(stats, shots)
-    player = panna.season_players(matches).filter(pl.col("player_id") == "p")
+    player = season_players(matches).filter(pl.col("player_id") == "p")
     assert player.select("shots", "xg", "npxg").row(0) == (2, 1.0, 0.2)
-    blue = panna.team_matches(matches).filter(pl.col("team_id") == "blue")
+    blue = team_matches(matches).filter(pl.col("team_id") == "blue")
     assert blue["xg_against"].to_list() == [0.8, 0.2]
 
 
@@ -192,7 +196,7 @@ def test_unmatched_shooter(sample):
         )
     )
     matches = panna.player_matches(stats, shots)
-    teams = panna.team_matches(matches)
+    teams = team_matches(matches)
     assert teams["xg_for"].null_count() == 1
     assert teams["xg_against"].null_count() == 1
     assert matches["xg"].null_count() == 0
