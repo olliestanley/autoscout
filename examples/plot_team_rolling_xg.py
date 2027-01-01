@@ -3,10 +3,8 @@
 import argparse
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import polars as pl
-from bokeh.io import save
-from bokeh.plotting import figure
-from bokeh.resources import INLINE
 
 
 def main() -> None:
@@ -22,22 +20,29 @@ def main() -> None:
     games = games.with_columns(pl.col(columns).rolling_mean(5)).with_row_index(
         "match", offset=1
     )
-    title = f"{args.team} · Five-match rolling xG"
-    plot = figure(title=title)
-    plot.xaxis.axis_label = "Match"
-    plot.yaxis.axis_label = "xG per match"
-    matches = games["match"].to_numpy()
-    plot.line(
-        matches, games["xg_for"].to_numpy(), color="#1f77b4", legend_label="xG created"
+    fig, ax = plt.subplots(figsize=(10, 4), layout="constrained")
+    for name, label, color in [
+        ("xg_for", "Created", "#167062"),
+        ("xg_against", "Conceded", "#b24132"),
+    ]:
+        ax.plot(
+            games["match"].to_numpy(),
+            games[name].to_numpy(),
+            label=label,
+            color=color,
+            linewidth=2,
+        )
+    ax.set(
+        title=f"{args.team} · Five-match rolling xG",
+        xlabel="Match",
+        ylabel="xG per match",
+        ylim=(0, None),
     )
-    plot.line(
-        matches,
-        games["xg_against"].to_numpy(),
-        color="#d62728",
-        legend_label="xG conceded",
-    )
-    output = args.csv.with_name("rolling_xg.html")
-    save(plot, filename=output, title=title, resources=INLINE)
+    ax.grid(axis="y", alpha=0.2)
+    ax.legend(frameon=False)
+    output = args.csv.with_name("rolling_xg.png")
+    fig.savefig(output, dpi=150)
+    plt.close(fig)
     print(f"Saved {output}")
 
 

@@ -291,28 +291,58 @@ Location functions accept column names or Polars expressions, e.g.
 switch perspectives by 180 degrees, and `geometry.to_metres()` to scale
 coordinates from the (0, 0) corner. Both return a pair of expressions.
 
-## Player scouting
+## Player scouting examples
 
-The [example scripts](https://github.com/olliestanley/autoscout/tree/master/examples)
-and their configuration live in the repository. Run the following commands
-from a checkout (see [Development](#development)) with the data downloaded there.
+Run the [examples](examples/) from a checkout. These commands use the
+season ending in 2026. Use the same season and competition throughout.
+
+```shell
+uv run autoscout download --competition eng1 --season 2026 --events
+uv run python examples/event_profiles.py --competition eng1 --season 2026
+uv run python examples/scout_players.py data/eng1-2026-profiles.parquet
+```
+
+1. The download populates the cache. Add `--offline` to reuse cached assets.
+2. [Build profiles](examples/event_profiles.py) reads the cache, audits
+   event coverage and writes one record per player and club. It joins the
+   six position groups and event totals. If either side fails reconciliation,
+   it withholds both sides' event totals for that match. Affected player-season
+   event totals remain null. The original appearance minutes are preserved.
+3. [Scout players](examples/scout_players.py) prints a per-90 profile with
+   peer percentiles, sample sizes and five similar players, then saves
+   `player_radar.png` beside the input. The radar compares the target with
+   the peer median. Similarity gives double weight to npxG for outfield
+   players or saves for goalkeepers. Each club spell is a separate peer,
+   and the target's other clubs are excluded.
+
+By default the target is the outfield leader for non-penalty xG per 90
+among players with at least 450 minutes. Use `--min-minutes` to change
+the cutoff. To select a player directly, pass `--player-id` and, for
+transferred players, `--team-id`. A selected player can fall below the cutoff.
+To find the IDs, read the profile table in Python:
+
+```python
+import polars as pl
+
+profiles = pl.read_parquet("data/eng1-2026-profiles.parquet")
+keepers = profiles.filter(pl.col("position_group") == "GK").sort("minutes", descending=True)
+print(keepers.select("player", "player_id", "team", "team_id").head().to_dicts())
+```
+
+### Using the regular exports
+
+These examples also work without downloading events:
 
 ```shell
 uv run python examples/scout_players.py data/pannadata/eng1/2026/players.csv
 uv run python examples/rate_players.py data/pannadata/eng1/2026/players.csv config/rating_inputs.json
 ```
 
-The scouting example compares the leading npxG-per-90 player to other outfield
-players with at least 450 minutes. It prints the closest profiles and saves
-`player_radar.png` beside the CSV. The radar compares the player with the median
-for their position, using the whole eligible pool if that position has fewer
-than two players. To use your own group, pass a Polars DataFrame with stats in
-the same units to `plot_radar(..., peers=peers, index_compare="median")`. Omit
-`index_compare` to use peer ranges without drawing a comparison.
-
-The second example prints style ratings on a 0–100 scale relative to the
-eligible players in that export. To rate a different player pool on the same
-scale, pass `--reference path/to/reference/players.csv`.
+CSV scouting uses the original starting position and omits event-only features.
+[Style ratings](examples/rate_players.py) checks configured inputs against the
+stat registry and prints 0–100 scores relative to the eligible players.
+To rate another export on the same scale, pass
+`--reference path/to/reference/players.csv`.
 
 In Python, fit once with `StyleRatings.fit(reference, config)` from
 `autoscout.analyse`, then call `model.transform(players)` on each new batch.
@@ -326,7 +356,7 @@ the reference score range are capped at 0 or 100.
 uv run python examples/plot_team_rolling_xg.py data/pannadata/eng1/2026/team_matches.csv "Manchester United"
 ```
 
-Use an exact team name from the CSV. The example saves `rolling_xg.html` beside
+Use an exact team name from the CSV. The example saves `rolling_xg.png` beside
 the CSV and leaves gaps for incomplete five-match windows.
 
 ## Possession-adjusted defensive stats
@@ -377,7 +407,7 @@ to the default branch.
 
 For notebook work, install the optional kernel with `uv sync --extra notebooks`.
 
-## Migrating existing analyses
+## Migrating to 0.4.0
 
 - Use `pl.concat(frames, how="diagonal_relaxed")` to keep the union of
   columns, or explicitly select common columns before concatenating.

@@ -7,6 +7,7 @@ from pathlib import Path
 import polars as pl
 
 from autoscout.analyse import StyleRatings
+from autoscout.stats import STATS
 
 
 def eligible_players(path: Path, features: list[str]) -> pl.DataFrame:
@@ -34,6 +35,9 @@ def main() -> None:
     features = list(
         dict.fromkeys(column for columns in config.values() for column in columns)
     )
+    invalid = [k for k in features if k not in STATS or not STATS[k].per_90]
+    if invalid:
+        parser.error(f"Expected registered per-90 features, got {invalid}")
     players = eligible_players(args.csv, features)
     reference = (
         players
